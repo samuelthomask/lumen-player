@@ -1,0 +1,143 @@
+# Otestuje a sestaví Lumen Player pro Windows a vyzkouší instalátor. Značka v* (třeba v1.0.0) z něj udělá vydání.
+name: Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MPV_URL: https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261021/mpv-dev-x86_64-20261021-git-e471496c56.7z
+  MPV_SHA256: EFC719EFF3DC5954B4A5EFC800632808BCEC01CC9034940DD14E5EB7FE9EA633
+  CARGO_TERM_COLOR: never
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-
+
+      - name: libmpv
+        run: |
+          Invoke-WebRequest $env:MPV_URL -OutFile mpv.7z
+          if ((Get-FileHash mpv.7z).Hash -ne $env:MPV_SHA256) { throw "libmpv: nesedí kontrolní součet" }
+          7z x mpv.7z -ompv | Out-Null
+
+      - name: Testy
+        run: cargo test --workspace --locked
+
+      - name: Sestavení
+        env:
+          LUMEN_TMDB_KEY: ${{ secrets.LUMEN_TMDB_KEY }}
+          # Ať aplikace nepotřebuje doinstalovat knihovny Visual C++.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --release -p lumen --locked
+          $folder = "dist/Lumen Player"
+          New-Item $folder -ItemType Directory -Force | Out-Null
+          Copy-Item target/release/lumen.exe "$folder/LumenPlayer.exe"
+          Copy-Item mpv/libmpv-2.dll $folder
+          Copy-Item LICENSE.txt, crates/app/ui/fonts/Inter-LICENSE-OFL.txt, THIRD-PARTY-SOURCES.md $folder
+
+      - name: Instalátor
+        run: ./installer/build.ps1
+
+      # Nainstaluje Lumen Player tak, jak ho dostane uživatel, pustí v něm červené video,
+      # aktualizuje ho za běhu a zase odinstaluje.
+      - name: Instalace, přehrávání a aktualizace
+        run: |
+          $setup = "dist/setup/Lumen-Player-Setup.exe"
+          $folder = "$env:LOCALAPPDATA\Programs\Lumen Player"
+          $exe = "$folder\LumenPlayer.exe"
+          $links = "$([Environment]::GetFolderPath('Programs'))/Lumen Player.lnk", "$([Environment]::GetFolderPath('Desktop'))/Lumen Player.lnk"
+          $code = (Start-Process $setup "/S" -Wait -PassThru).ExitCode
+          if ($code -ne 0) { throw "instalace skončila s kódem $code" }
+          foreach ($file in @($exe, "$folder/libmpv-2.dll", "$folder/Uninstall.exe") + $links) { if (-not (Test-Path $file)) { throw "chybí $file" } }
+          ./scripts/check-playback.ps1 $exe
+          $old = Start-Process $exe -PassThru
+          Start-Sleep 5
+          $code = (Start-Process $setup "/S /UPDATE /D=`"$folder`"" -PassThru | ForEach-Object { $_.WaitForExit(); $_.ExitCode })
+          if ($code -ne 0) { throw "aktualizace skončila s kódem $code" }
+          Start-Sleep 5
+          $new = Get-Process LumenPlayer -ErrorAction SilentlyContinue
+          if (-not $old.HasExited -or -not $new) { throw "aplikace se po aktualizaci znovu nespustila" }
+          Start-Process "$folder/Uninstall.exe" "/uninstall /S" -Wait
+          Start-Sleep 6
+          if (Get-Process LumenPlayer -ErrorAction SilentlyContinue) { throw "aplikace po odinstalaci pořád běží" }
+          foreach ($file in @($folder) + $links) { if (Test-Path $file) { throw "po odinstalaci zůstalo $file" } }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-Player-Setup
+          path: dist/setup
+
+  overlay:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: overlay-${{ hashFiles('Cargo.lock') }}
+          restore-keys: overlay-
+
+      - name: libmpv
+        run: |
+          Invoke-WebRequest $env:MPV_URL -OutFile mpv.7z
+          if ((Get-FileHash mpv.7z).Hash -ne $env:MPV_SHA256) { throw "libmpv: nesedí kontrolní součet" }
+          7z x mpv.7z -ompv | Out-Null
+
+      - name: Průhledné ovládání nad videem
+        run: |
+          cargo build -p lumen-player --example overlay --locked
+          $dir = "target/debug/examples"
+          Copy-Item mpv/libmpv-2.dll $dir
+          & "$dir/overlay.exe"
+          if ($LASTEXITCODE -ne 0) { throw "zkouška okna selhala ($LASTEXITCODE)" }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, overlay]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lumen-Player-Setup
+      - name: Vydání
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Aplikace pozná novou verzi podle značky, proto musí sedět s Cargo.toml.
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml || { echo "značka nesedí s verzí v Cargo.toml"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" Lumen-Player-Setup.exe --title "Lumen Player ${GITHUB_REF_NAME#v}" --generate-notes

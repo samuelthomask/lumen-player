@@ -1,0 +1,420 @@
+import { Theme, Icons, T } from "theme.slint";
+import { App, Tile, Row, Choice } from "types.slint";
+
+export component Icon inherits Path {
+    in property <string> shape;
+    commands: shape;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: Theme.text;
+    fill-rule: evenodd;
+    stroke-width: 0;
+    width: 22px;
+    height: 22px;
+}
+
+export component RoundButton inherits Rectangle {
+    in property <string> shape;
+    in property <string> label;
+    in property <length> size: 44px;
+    in property <bool> active;
+    // Bez podkladu, dokud na něj nenajede myš.
+    in property <bool> bare;
+    in property <bool> danger;
+    callback clicked;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: active ? Theme.accent : danger && touch.has-hover ? #e5484d : touch.has-hover || focus.has-focus ? Theme.glass-hover : bare ? Theme.ink.with-alpha(0) : Theme.glass;
+    transform-scale: touch.pressed ? 0.92 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease-enter; }
+    animate background { duration: Theme.quick; easing: ease; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Icon {
+        shape: root.shape;
+        fill: root.active ? Theme.on-accent : Theme.text;
+        width: root.size * 0.45;
+        height: root.size * 0.45;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <string> shape;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 44px;
+    border-radius: 22px;
+    horizontal-stretch: 0;
+    opacity: enabled ? 1 : 0.5;
+    background: primary ? (touch.has-hover || focus.has-focus ? Theme.accent.brighter(0.15) : Theme.accent) : (touch.has-hover || focus.has-focus ? Theme.glass-hover : Theme.glass);
+    border-width: primary ? 0px : 1px;
+    transform-scale: touch.pressed ? 0.96 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease-enter; }
+    animate background { duration: Theme.quick; easing: ease; }
+    border-color: Theme.line;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 22px;
+        spacing: 10px;
+        alignment: center;
+        if root.shape != "": VerticalLayout {
+            alignment: center;
+            Icon { shape: root.shape; width: 16px; height: 16px; fill: root.primary ? Theme.on-accent : Theme.text; }
+        }
+        Text { text: root.text; color: root.primary ? Theme.on-accent : Theme.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked;
+    height: 36px;
+    border-radius: 18px;
+    horizontal-stretch: 0;
+    background: on ? Theme.accent : touch.has-hover || focus.has-focus ? Theme.glass-hover : Theme.glass;
+    transform-scale: touch.pressed ? 0.96 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease-enter; }
+    animate background { duration: Theme.quick; easing: ease; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checked: on;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text { text: root.text; color: root.on ? Theme.on-accent : Theme.text; font-size: 14px; font-weight: 500; vertical-alignment: center; animate color { duration: Theme.quick; } }
+    }
+}
+
+// Řádka štítků, kterou jde posunout do strany.
+export component Chips inherits Flickable {
+    in property <[Choice]> items;
+    callback chosen(string);
+    height: 36px;
+    content-width: max(self.width, line.preferred-width);
+    line := HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        for item in root.items: Chip { text: item.name; on: item.on; clicked => { root.chosen(item.id); } }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> hint;
+    in property <bool> secret;
+    in property <string> shape;
+    callback accepted(string);
+    height: 46px;
+    border-radius: 23px;
+    background: input.has-focus ? Theme.glass-hover : Theme.glass;
+    animate background, border-color { duration: Theme.quick; easing: ease; }
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 18px;
+        spacing: 10px;
+        Rectangle {
+            clip: true;
+            if input.text == "": Text { x: 0; width: parent.width; text: root.hint; color: Theme.faint; font-size: 15px; vertical-alignment: center; height: parent.height; overflow: elide; }
+            input := TextInput {
+                accessible-label: root.hint;
+                single-line: true;
+                input-type: root.secret ? InputType.password : InputType.text;
+                color: Theme.text;
+                selection-background-color: Theme.accent;
+                font-size: 15px;
+                vertical-alignment: center;
+                accepted => { root.accepted(self.text); }
+            }
+        }
+        if root.shape != "": VerticalLayout { alignment: center; Icon { shape: root.shape; fill: Theme.dim; } }
+    }
+}
+
+// Plakát bez rámečku: obraz a pod ním název. Pod myší se nadzvedne.
+export component Card inherits Rectangle {
+    in property <Tile> tile;
+    // Pořadí v řádku: sousední dlaždice nabíhají těsně po sobě.
+    in property <int> order;
+    // Pod myší ukáže svůj film na jevišti.
+    in property <bool> peeks;
+    property <bool> lit: touch.has-hover || focus.has-focus;
+    changed lit => { if root.peeks { App.peek(root.tile, root.lit); } }
+    property <float> birth: 0;
+    animate birth { duration: Theme.enter; delay: Theme.motion ? min(root.order, 8) * 30ms : 0ms; easing: Theme.ease-enter; }
+    init => { root.birth = 1; }
+    opacity: birth;
+    accessible-role: button;
+    accessible-label: tile.name;
+    accessible-action-default => { App.open(root.tile.key); }
+    Rectangle {
+        y: root.lit ? -6px : 0px;
+        animate y { duration: Theme.enter; easing: Theme.ease-enter; }
+        height: parent.width * 9 / 16;
+        transform-scale: touch.pressed ? 0.975 : 1;
+        animate transform-scale { duration: Theme.press; easing: Theme.ease-enter; }
+        Rectangle {
+            border-radius: 18px;
+            clip: true;
+            background: Theme.placeholder;
+            Image {
+                source: root.tile.image;
+                image-fit: cover;
+                width: 100%;
+                height: 100%;
+                opacity: root.tile.loaded ? 1 : 0;
+                transform-scale: root.lit ? 1.06 : 1;
+                animate opacity { duration: Theme.enter; easing: ease-out; }
+                animate transform-scale { duration: Theme.motion ? 420ms : 0ms; easing: Theme.ease-enter; }
+            }
+        }
+        if root.tile.progress > 0: Rectangle {
+            x: 14px;
+            y: parent.height - 16px;
+            width: parent.width - 28px;
+            height: 4px;
+            border-radius: 2px;
+            background: #00000080;
+            Rectangle { x: 0; width: parent.width * root.tile.progress; border-radius: 2px; background: App.look.accent == 0 ? white : Theme.accent; }
+        }
+        Rectangle {
+            border-radius: 18px;
+            border-width: 2px;
+            border-color: root.lit ? Theme.accent : Theme.accent.with-alpha(0);
+            animate border-color { duration: Theme.quick; easing: ease; }
+        }
+    }
+    Text {
+        x: 2px;
+        y: parent.width * 9 / 16 + 10px;
+        width: parent.width - 4px;
+        text: root.tile.name;
+        color: root.lit ? Theme.text : Theme.ink.with-alpha(0.82);
+        animate color { duration: Theme.quick; easing: ease; }
+        font-size: 15px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Text { x: 2px; y: parent.width * 9 / 16 + 31px; width: parent.width - 4px; text: root.tile.note; color: Theme.dim; font-size: 13px; overflow: elide; }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return { App.open(root.tile.key); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { App.open(root.tile.key); } }
+}
+
+// Točící se kroužek místo nápisu „Načítám“.
+export component Spinner inherits Rectangle {
+    in property <length> size: 26px;
+    in property <color> tone: Theme.accent;
+    width: size;
+    height: size;
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M12 2.5 A9.5 9.5 0 0 1 21.5 12";
+        stroke: root.tone;
+        stroke-width: root.size / 10;
+        stroke-line-cap: round;
+        transform-rotation: mod(animation-tick(), 800ms) / 800ms * 360deg;
+    }
+}
+
+export component Loading inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 12px;
+    alignment: start;
+    Spinner { size: 20px; }
+    Text { text: root.text; color: Theme.dim; font-size: 15px; vertical-alignment: center; }
+}
+
+// Obrys budoucího obsahu, který klidně dýchá, než dorazí data.
+export component Skeleton inherits Rectangle {
+    background: Theme.placeholder;
+    opacity: Theme.motion ? 0.55 + 0.25 * sin(mod(animation-tick(), 1600ms) / 1600ms * 360deg) : 0.6;
+}
+
+// Objeví se s jemným posunem zdola.
+export component Rise inherits Rectangle {
+    in property <duration> wait;
+    property <float> birth: 0;
+    animate birth { duration: Theme.enter; delay: Theme.motion ? root.wait : 0ms; easing: Theme.ease-enter; }
+    init => { root.birth = 1; }
+    opacity: birth;
+    inner := VerticalLayout {
+        y: (1 - root.birth) * 14px;
+        @children
+    }
+    preferred-height: inner.preferred-height;
+    min-height: inner.min-height;
+}
+
+// Řada přes celou šířku okna, plakáty vyjíždějí až za jeho okraj.
+export component Shelf inherits Rectangle {
+    in property <Row> shelf;
+    in property <length> side: 64px;
+    property <length> step: 308px;
+    property <length> card: step - 24px;
+    height: 58px + card * 9 / 16 + 54px;
+    Text { x: root.side; y: 0; text: root.shelf.title; color: Theme.text; font-size: 22px; font-weight: 600; width: parent.width - root.side * 2 - 100px; overflow: elide; }
+    if line.content-width > line.width: Rectangle {
+        x: parent.width - root.side - 76px;
+        y: -4px;
+        width: 76px;
+        height: 36px;
+        RoundButton { x: 0; size: 36px; bare: true; shape: Icons.back; label: T.t("Posunout zpět", "Scroll back"); clicked => { line.move(1); } }
+        RoundButton { x: 40px; size: 36px; bare: true; shape: Icons.next; label: T.t("Posunout dál", "Scroll on"); clicked => { line.move(-1); } }
+    }
+    line := Flickable {
+        property <bool> gliding;
+        function move(direction: int) {
+            self.gliding = true;
+            stop.restart();
+            self.content-x = min(0px, max(self.width - self.content-width, self.content-x + direction * 2 * root.step));
+        }
+        // Animuje se jen posun tlačítky, kolečko a tažení mají vlastní dojezd.
+        stop := Timer { interval: 450ms; running: false; triggered => { line.gliding = false; self.running = false; } }
+        animate content-x { duration: line.gliding && Theme.motion ? 400ms : 0ms; easing: Theme.ease-enter; }
+        y: 38px;
+        height: parent.height - 38px;
+        content-width: max(self.width, root.shelf.tiles.length * root.step - 24px + 2 * root.side);
+        for tile[i] in root.shelf.tiles: Card { x: root.side + i * root.step; y: 12px; width: root.card; height: root.card * 9 / 16 + 54px; tile: tile; order: i; peeks: true; }
+    }
+}
+
+export component Grid inherits Rectangle {
+    in property <[Tile]> tiles;
+    property <length> gap: 26px;
+    property <int> columns: max(1, floor((self.width + gap) / 290px));
+    property <length> cell: (self.width + gap) / columns;
+    property <length> line: (cell - gap) * 9 / 16 + 54px + 22px;
+    height: ceil(tiles.length / columns) * line;
+    for tile[i] in root.tiles: Card {
+        x: mod(i, root.columns) * root.cell;
+        y: floor(i / root.columns) * root.line + 6px;
+        width: root.cell - root.gap;
+        height: root.line - 22px;
+        tile: tile;
+        order: mod(i, root.columns);
+    }
+}
+
+export component Panel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: 26px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+export component Label inherits Text {
+    color: Theme.faint;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+}
+
+export component Body inherits Text {
+    color: Theme.dim;
+    font-size: 15px;
+    wrap: word-wrap;
+}
+
+export component Heading inherits Text {
+    color: Theme.text;
+    font-size: 42px;
+    font-weight: 600;
+    letter-spacing: -0.8px;
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <string> label;
+    callback toggled(bool);
+    width: 52px;
+    height: 30px;
+    border-radius: 15px;
+    background: on ? Theme.accent : Theme.ink.with-alpha(0.18);
+    animate background { duration: Theme.quick; easing: ease; }
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checked: on;
+    accessible-action-default => { root.toggled(!root.on); }
+    Rectangle {
+        x: root.on ? 25px : 3px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.on && App.look.accent == 0 ? Theme.on-accent : white;
+        animate x { duration: Theme.quick; easing: Theme.ease-enter; }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.toggled(!root.on); return accept; }
+            return reject;
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(!root.on); } }
+}
+
+// Hodnota s tlačítky minus a plus.
+export component Stepper inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> shown;
+    in property <string> label;
+    in property <int> value;
+    in property <int> step;
+    in property <int> least;
+    in property <int> most;
+    spacing: 10px;
+    height: 40px;
+    Text { text: root.label; color: Theme.text; font-size: 15px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+    RoundButton { size: 36px; shape: Icons.minus; label: root.label + " −"; clicked => { App.set-look(root.name, max(root.least, root.value - root.step)); } }
+    Text { text: root.shown; color: Theme.text; font-size: 15px; font-weight: 600; width: 62px; horizontal-alignment: center; vertical-alignment: center; }
+    RoundButton { size: 36px; shape: Icons.plus; label: root.label + " +"; clicked => { App.set-look(root.name, min(root.most, root.value + root.step)); } }
+}
+
+// Nastavení ovládání přehrávače: stejné v Nastavení i přímo v přehrávači.
+export component HudSettings inherits VerticalLayout {
+    spacing: 8px;
+    Stepper { name: "hud-size"; label: T.t("Velikost ovládání", "Controls size"); value: App.look.hud-size; shown: App.look.hud-size + " %"; step: 10; least: 60; most: 160; }
+    Stepper { name: "hud-clear"; label: T.t("Průhlednost", "Transparency"); value: App.look.hud-clear; shown: App.look.hud-clear + " %"; step: 5; least: 0; most: 95; }
+    Stepper { name: "hud-hide"; label: T.t("Schovat po", "Hide after"); value: App.look.hud-hide; shown: App.look.hud-hide / 1000 + " s"; step: 500; least: 500; most: 5000; }
+}
