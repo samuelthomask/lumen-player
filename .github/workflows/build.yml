@@ -1,4 +1,4 @@
-# Otestuje a sestaví Lumen Player pro Windows a vyzkouší instalátor. Značka v* (třeba v1.0.0) z něj udělá vydání.
+# Otestuje a sestaví Lumen Player pro Windows a vyzkouší instalátor. Značka v* (třeba v1.0.0) z hotového instalátoru udělá vydání.
 name: Windows
 
 on:
@@ -22,6 +22,7 @@ env:
 
 jobs:
   windows:
+    if: github.ref_type != 'tag'
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -43,9 +44,6 @@ jobs:
           Invoke-WebRequest $env:MPV_URL -OutFile mpv.7z
           if ((Get-FileHash mpv.7z).Hash -ne $env:MPV_SHA256) { throw "libmpv: nesedí kontrolní součet" }
           7z x mpv.7z -ompv | Out-Null
-
-      - name: Testy
-        run: cargo test --workspace --locked
 
       - name: Sestavení
         env:
@@ -92,7 +90,9 @@ jobs:
           name: Lumen-Player-Setup
           path: dist/setup
 
+  # Běží vedle sestavení, ať se na sebe nečeká.
   overlay:
+    if: github.ref_type != 'tag'
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -115,6 +115,9 @@ jobs:
           if ((Get-FileHash mpv.7z).Hash -ne $env:MPV_SHA256) { throw "libmpv: nesedí kontrolní součet" }
           7z x mpv.7z -ompv | Out-Null
 
+      - name: Testy
+        run: cargo test --workspace --locked
+
       - name: Průhledné ovládání nad videem
         run: |
           cargo build -p lumen-player --example overlay --locked
@@ -123,23 +126,24 @@ jobs:
           & "$dir/overlay.exe"
           if ($LASTEXITCODE -ne 0) { throw "zkouška okna selhala ($LASTEXITCODE)" }
 
+  # Vydá instalátor, který už pro stejný commit prošel zkouškou, nic se nesestavuje znovu.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, overlay]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lumen-Player-Setup
       - name: Vydání
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Aplikace pozná novou verzi podle značky, proto musí sedět s Cargo.toml.
           grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml || { echo "značka nesedí s verzí v Cargo.toml"; exit 1; }
+          run=$(gh run list --workflow build.yml --branch main --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$run" ] || { echo "tenhle commit ještě neprošel zkouškou na větvi main"; exit 1; }
+          gh run download "$run" --name Lumen-Player-Setup
           # Vydání založené ručně na GitHubu už existuje, jen se k němu přidá instalátor.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Lumen Player ${GITHUB_REF_NAME#v}" --generate-notes
           gh release upload "$GITHUB_REF_NAME" Lumen-Player-Setup.exe --clobber
