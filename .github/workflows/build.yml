@@ -140,4 +140,6 @@ jobs:
         run: |
           # Aplikace pozná novou verzi podle značky, proto musí sedět s Cargo.toml.
           grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml || { echo "značka nesedí s verzí v Cargo.toml"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" Lumen-Player-Setup.exe --title "Lumen Player ${GITHUB_REF_NAME#v}" --generate-notes
+          # Vydání založené ručně na GitHubu už existuje, jen se k němu přidá instalátor.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Lumen Player ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" Lumen-Player-Setup.exe --clobber
