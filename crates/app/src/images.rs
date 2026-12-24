@@ -15,10 +15,11 @@ use crate::Tile;
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
-/// Dlaždice stačí malé; 150 jich zabere asi 80 MB.
+/// Dlaždice stačí malé; 300 obrázků s logy zabere asi 100 MB.
 const TILE: (u32, u32) = (480, 270);
+const LOGO: (u32, u32) = (360, 110);
 const LARGE: (u32, u32) = (1920, 1080);
-const REMEMBERED: usize = 150;
+const REMEMBERED: usize = 300;
 const MAX_FILE: usize = 20 * 1024 * 1024;
 
 pub struct Images {
@@ -48,13 +49,21 @@ impl Images {
             .map(Image::from_rgba8)
     }
 
+    pub async fn logo(&self, url: &str) -> Option<Image> {
+        self.remembered(url.to_owned(), LOGO).await
+    }
+
     async fn tile(&self, url: &str) -> Option<Image> {
         // Na dlaždici stačí menší verze obrázku z TMDB.
         let url = url.replace("image.tmdb.org/t/p/w1280/", "image.tmdb.org/t/p/w780/");
+        self.remembered(url, TILE).await
+    }
+
+    async fn remembered(&self, url: String, size: (u32, u32)) -> Option<Image> {
         if let Some(pixels) = self.tiles.borrow().0.get(&url) {
             return Some(Image::from_rgba8(pixels.clone()));
         }
-        let pixels = self.fetch(url.clone(), TILE).await?;
+        let pixels = self.fetch(url.clone(), size).await?;
         let (known, order) = &mut *self.tiles.borrow_mut();
         if known.insert(url.clone(), pixels.clone()).is_none() {
             order.push_back(url);

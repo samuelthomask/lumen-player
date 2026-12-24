@@ -50,6 +50,7 @@ written in Rust, with automatic HDR, no account and no telemetry.
 ### 🎨 Look & feel
 - **The film fills the window.** Its artwork is the background of the whole app and changes smoothly as you hover over posters.
 - **Dock at the bottom**, nothing on the left. Its own rounded window without the Windows frame.
+- **Title logos** right on the tiles, in the app language when available.
 - Dark, black, grey and **light theme**, eight colours, interface size in percent, animations can be turned off.
 
 ### 🎬 Player & HDR

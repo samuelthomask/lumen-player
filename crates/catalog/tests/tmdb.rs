@@ -50,6 +50,15 @@ async fn details_prefer_czech_and_fall_back_to_english() {
 }
 
 #[tokio::test]
+async fn tile_logo_prefers_the_app_language() {
+    let tmdb = serve(|_| (200, r#"{"logos":[{"iso_639_1":null,"file_path":"/x.png"},{"iso_639_1":"en","file_path":"/en.png"}]}"#)).await;
+    let logo = tmdb.title_logo(Kind::Series, 7).await.unwrap();
+    assert_eq!(logo, "https://image.tmdb.org/t/p/w500/en.png");
+    let tmdb = serve(|_| (200, r#"{"logos":[]}"#)).await;
+    assert_eq!(tmdb.title_logo(Kind::Movie, 7).await.unwrap(), "");
+}
+
+#[tokio::test]
 async fn search_skips_people() {
     let tmdb = serve(|_| (200, r#"{"results":[{"id":1,"media_type":"person","name":"A"},{"id":2,"media_type":"tv","name":"B","first_air_date":""}]}"#)).await;
     let found = tmdb.search("Pelíšky & spol").await.unwrap();

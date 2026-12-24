@@ -213,7 +213,7 @@ impl Tmdb {
         Ok(Details {
             item,
             imdb: imdb.starts_with("tt").then_some(imdb),
-            logo: self.logo(&reply),
+            logo: self.logo(&reply["images"]["logos"]),
             runtime: reply["runtime"]
                 .as_u64()
                 .or_else(|| reply["episode_run_time"][0].as_u64())
@@ -226,6 +226,17 @@ impl Tmdb {
                 .filter_map(|season| season["season_number"].as_u64())
                 .collect(),
         })
+    }
+
+    /// Samotné logo titulu pro dlaždici. Prázdné = titul žádné nemá.
+    pub async fn title_logo(&self, kind: Kind, id: u64) -> Result<String, Error> {
+        let reply = self
+            .get(
+                &format!("/{}/{id}/images", kind.path()),
+                &[("include_image_language", "cs,en,null")],
+            )
+            .await?;
+        Ok(self.logo(&reply["logos"]))
     }
 
     pub async fn season(&self, id: u64, season: u64) -> Result<Vec<Episode>, Error> {
@@ -243,14 +254,14 @@ impl Tmdb {
     }
 
     /// Logo v jazyce aplikace, jinak anglické, jinak jakékoli. SVG se přeskočí.
-    fn logo(&self, reply: &Value) -> String {
+    fn logo(&self, logos: &Value) -> String {
         let language = &self.language[..2];
         let rank = |logo: &&Value| match logo["iso_639_1"].as_str() {
             Some(found) if found == language => 0,
             Some("en") => 1,
             _ => 2,
         };
-        list(&reply["images"]["logos"])
+        list(logos)
             .filter(|logo| {
                 logo["file_path"]
                     .as_str()

@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use lumen_addons::Client;
@@ -11,6 +12,7 @@ use lumen_catalog::{Kind, Tmdb};
 use lumen_store::{Store, Title};
 use slint::{ComponentHandle, Global, SharedString, Timer, TimerMode, Weak};
 use tokio::runtime::Handle;
+use tokio::sync::Semaphore;
 
 use crate::addons::Installed;
 use crate::browse::Browse;
@@ -25,6 +27,7 @@ pub struct Entry {
     pub title: Title,
     pub overview: String,
     pub facts: String,
+    pub logo: String,
 }
 
 pub struct Lumen {
@@ -36,6 +39,10 @@ pub struct Lumen {
     pub images: Rc<Images>,
     pub addons: RefCell<Vec<Installed>>,
     pub entries: RefCell<HashMap<String, Entry>>,
+    /// Zjištěné adresy log podle klíče titulu; prázdná = titul logo nemá.
+    pub logos: RefCell<HashMap<String, String>>,
+    /// Na loga se ptá jen pár dotazů najednou, ať mají přednost řady a detail.
+    pub logo_slots: Arc<Semaphore>,
     pub browse: Browse,
     pub detail: RefCell<Detail>,
     pub playback: RefCell<Playback>,
@@ -62,6 +69,8 @@ impl Lumen {
             tmdb: RefCell::default(),
             addons: RefCell::default(),
             entries: RefCell::default(),
+            logos: RefCell::default(),
+            logo_slots: Arc::new(Semaphore::new(6)),
             browse: Browse::default(),
             detail: RefCell::new(detail),
             playback: RefCell::new(Playback::new(folder.join("hdr-pending.txt"))),
@@ -209,6 +218,7 @@ impl Lumen {
             .filter(|key| !key.is_empty());
         self.app(|app| app.set_has_tmdb(key.is_some()));
         *self.tmdb.borrow_mut() = key.map(|key| tmdb(&key, self.czech.get()));
+        self.logos.borrow_mut().clear();
         self.show_filters();
         self.reload_catalogs();
     }
@@ -299,9 +309,14 @@ impl Lumen {
     }
 
     /// Zapamatuje si titul a vrátí klíč, pod kterým ho rozhraní otevře.
-    pub fn remember(&self, entry: Entry) -> SharedString {
+    pub fn remember(&self, mut entry: Entry) -> SharedString {
         let key = format!("{}|{}", entry.title.kind, entry.title.id);
-        self.entries.borrow_mut().insert(key.clone(), entry);
+        let mut entries = self.entries.borrow_mut();
+        // Knihovna logo neukládá, vezme si ho od titulu z katalogu.
+        if let Some(known) = entries.get(&key).filter(|_| entry.logo.is_empty()) {
+            entry.logo = known.logo.clone();
+        }
+        entries.insert(key.clone(), entry);
         key.into()
     }
 

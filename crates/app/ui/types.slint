@@ -1,6 +1,6 @@
 export enum Page { home, discover, search, library, addons, settings, detail, player }
 
-export struct Tile { key: string, name: string, note: string, image: image, loaded: bool, progress: float }
+export struct Tile { key: string, name: string, note: string, image: image, loaded: bool, logo: image, has-logo: bool, progress: float }
 export struct Row { title: string, tiles: [Tile] }
 export struct Choice { id: string, name: string, on: bool }
 export struct Episode { id: string, title: string, overview: string, current: bool }

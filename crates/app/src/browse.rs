@@ -147,6 +147,7 @@ impl Lumen {
             },
             overview: item.overview.clone(),
             facts: facts(&[&item.year, &rating]),
+            ..Default::default()
         }
     }
 
@@ -159,6 +160,7 @@ impl Lumen {
         Entry {
             facts: facts(&[&meta.release_info, &meta.runtime, &rating]),
             overview: meta.description,
+            logo: meta.logo,
             title: Title {
                 kind: if meta.kind.is_empty() {
                     kind.into()
@@ -174,7 +176,7 @@ impl Lumen {
     }
 
     /// Přidá dlaždice do seznamu a začne k nim stahovat obrázky.
-    fn add_tiles(&self, tiles: &Rc<VecModel<Tile>>, entries: Vec<Entry>) {
+    fn add_tiles(self: &Rc<Self>, tiles: &Rc<VecModel<Tile>>, entries: Vec<Entry>) {
         use slint::Model;
         let from = tiles.row_count();
         let mut urls = Vec::new();
@@ -194,9 +196,74 @@ impl Lumen {
             });
         }
         self.images.fill(tiles, from, urls);
+        for index in from..tiles.row_count() {
+            self.add_logo(tiles, index);
+        }
     }
 
-    fn tiles(&self, entries: Vec<Entry>) -> ModelRc<Tile> {
+    /// Doplní do dlaždice logo titulu, jakmile se najde a stáhne.
+    fn add_logo(self: &Rc<Self>, tiles: &Rc<VecModel<Tile>>, index: usize) {
+        use slint::Model;
+        let Some(key) = tiles.row_data(index).map(|tile| tile.key) else {
+            return;
+        };
+        let tiles = Rc::downgrade(tiles);
+        self.spawn(async move |lumen| {
+            let Some(url) = lumen.find_logo(&key).await else {
+                return;
+            };
+            // Seznam mezitím zmizel, stahovat už není pro koho.
+            if url.is_empty() || tiles.strong_count() == 0 {
+                return;
+            }
+            let Some(logo) = lumen.images.logo(&url).await else {
+                return;
+            };
+            let Some(tiles) = tiles.upgrade() else { return };
+            if let Some(mut tile) = tiles.row_data(index).filter(|tile| tile.key == key) {
+                (tile.logo, tile.has_logo) = (logo, true);
+                tiles.set_row_data(index, tile);
+            }
+        });
+    }
+
+    /// Adresa loga: z addonu, jinak z TMDB. Při chybě spojení `None`, příště se zkusí znovu.
+    async fn find_logo(&self, key: &str) -> Option<String> {
+        let entry = self.entries.borrow().get(key).cloned()?;
+        if !entry.logo.is_empty() {
+            return Some(entry.logo);
+        }
+        if let Some(known) = self.logos.borrow().get(key) {
+            return Some(known.clone());
+        }
+        let (tmdb, kind) = (self.tmdb.borrow().clone(), Kind::parse(&entry.title.kind));
+        let (id, slots) = (entry.title.id.clone(), self.logo_slots.clone());
+        let work = async move {
+            let (tmdb, kind) = (tmdb?, kind?);
+            let _slot = slots.acquire_owned().await.ok()?;
+            let (kind, id) = match id.strip_prefix("tmdb:") {
+                Some(id) => (kind, id.parse().ok()?),
+                None if id.starts_with("tt") => match tmdb.find(&id).await.ok()? {
+                    Some(found) => found,
+                    None => return Some(String::new()),
+                },
+                None => return None,
+            };
+            tmdb.title_logo(kind, id).await.ok()
+        };
+        let mut url = self.background(work).await.flatten();
+        if url.as_ref().is_none_or(String::is_empty) {
+            url = logo_beside(&entry.title.poster)
+                .or_else(|| logo_beside(&entry.title.background))
+                .or(url);
+        }
+        if let Some(url) = &url {
+            self.logos.borrow_mut().insert(key.into(), url.clone());
+        }
+        url
+    }
+
+    fn tiles(self: &Rc<Self>, entries: Vec<Entry>) -> ModelRc<Tile> {
         let tiles = Rc::new(VecModel::default());
         self.add_tiles(&tiles, entries);
         tiles.into()
@@ -204,7 +271,7 @@ impl Lumen {
 
     /// Obnoví seznam. Když jsou v něm stejné tituly, dlaždice i obrázky zůstanou, jak jsou.
     fn refresh_tiles(
-        &self,
+        self: &Rc<Self>,
         old: ModelRc<Tile>,
         entries: Vec<Entry>,
         done: &[f32],
@@ -951,6 +1018,15 @@ impl Lumen {
     }
 }
 
+/// Metahub má logo na stejné adrese jako plakát, jen v jiné složce.
+fn logo_beside(picture: &str) -> Option<String> {
+    let rest = picture.strip_prefix("https://images.metahub.space/")?;
+    let mut parts = rest.split('/');
+    let (folder, _size, id) = (parts.next()?, parts.next()?, parts.next()?);
+    matches!(folder, "poster" | "background")
+        .then(|| format!("https://images.metahub.space/logo/medium/{id}/img"))
+}
+
 async fn tmdb_page(
     tmdb: &Tmdb,
     kind: Kind,
@@ -968,7 +1044,19 @@ async fn tmdb_page(
 mod tests {
     use slint::Model;
 
-    use super::{model, patch};
+    use super::{logo_beside, model, patch};
+
+    #[test]
+    fn logo_lies_beside_the_poster() {
+        assert_eq!(
+            logo_beside("https://images.metahub.space/poster/small/tt1/img").as_deref(),
+            Some("https://images.metahub.space/logo/medium/tt1/img")
+        );
+        assert_eq!(
+            logo_beside("https://example.com/poster/small/tt1/img"),
+            None
+        );
+    }
 
     #[test]
     fn patched_list_matches_and_stays_the_same_model() {

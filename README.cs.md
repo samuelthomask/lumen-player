@@ -50,6 +50,7 @@ celý v Rustu, s automatickým HDR, bez účtu a bez telemetrie.
 ### 🎨 Vzhled
 - **Film přes celé okno.** Obraz je pozadím celé aplikace, najetím na plakát se plynule vymění.
 - **Lišta dole**, nic nalevo. Vlastní zaoblené okno bez rámečku Windows.
+- **Loga filmů** přímo na dlaždicích, když existují, tak česká.
 - Tmavý, černý, šedý i **světlý vzhled**, osm barev, velikost rozhraní v procentech, animace jdou vypnout.
 
 ### 🎬 Přehrávač a HDR
