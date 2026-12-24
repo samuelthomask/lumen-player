@@ -42,6 +42,8 @@ try {
   # Celé okno musí být na obrazovce, jinak není co číst.
   $app.Refresh()
   [Win]::MoveWindow($app.MainWindowHandle, 0, 0, 1000, 700, $true) | Out-Null
+  # Myš mimo ovládání: nad ním lišta schválně zůstává déle.
+  [Win]::SetCursorPos(500, 350) | Out-Null; Start-Sleep -Milliseconds 100; [Win]::SetCursorPos(505, 350) | Out-Null
   Start-Sleep 3
   foreach ($step in "okno", "celá obrazovka", "zpět v okně") {
     [Windows.Forms.Application]::DoEvents()
@@ -52,13 +54,14 @@ try {
     $hidden = Get-Pixels $app.MainWindowHandle
     [Windows.Forms.SendKeys]::SendWait("m"); Start-Sleep -Milliseconds 500
     $shown = Get-Pixels $app.MainWindowHandle
-    Start-Sleep -Milliseconds 1500
-    $gone = Get-Pixels $app.MainWindowHandle
-    echo "::notice::${step} $($shown.Size): video $($hidden.Middle.R), lišta $($shown.Panel.R), po schování $($gone.Panel.R), roh $($hidden.Corner.R)"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do { Start-Sleep -Milliseconds 100; $gone = Get-Pixels $app.MainWindowHandle } while ($gone.Panel.R -lt 240 -and $clock.ElapsedMilliseconds -lt 6000)
+    $late = [int]$clock.ElapsedMilliseconds
+    echo "::notice::${step} $($shown.Size): video $($hidden.Middle.R), lišta $($shown.Panel.R), po schování $($gone.Panel.R) za $late ms, roh $($hidden.Corner.R)"
     if ($hidden.Middle.R -lt 200 -or $hidden.Middle.G -gt 60) { throw "${step}: video není vidět" }
     if (($hidden.Corner.R -gt 200) -ne ($step -ne "celá obrazovka")) { throw "${step}: rohy okna nesedí" }
     if ($shown.Panel.R -gt 190 -or $shown.Panel.R -lt 30) { throw "${step}: lišta není průsvitná" }
-    if ($gone.Panel.R -lt 240) { throw "${step}: lišta se neschovala" }
+    if ($gone.Panel.R -lt 240 -or $late -gt 2500) { throw "${step}: lišta se neschovala včas" }
   }
   # Okno nemá rámeček od Windows: za horní okraj se přenáší a dvojklikem zvětší.
   $window = $app.MainWindowHandle
