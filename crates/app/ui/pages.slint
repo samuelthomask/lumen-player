@@ -31,7 +31,25 @@ component Billing inherits Rectangle {
         alignment: end;
         spacing: 12px;
         Label { text: root.hero.kind; color: Theme.dim; letter-spacing: 2px; }
-        Text { text: root.hero.name; color: Theme.text; font-size: root.hero.name.character-count > 26 ? 44px : 62px; font-weight: 600; letter-spacing: -1.4px; overflow: elide; }
+        // Logo filmu, dokud není (nebo když žádné nemá), jeho název. Na světlém pozadí by bílé logo zaniklo.
+        Rectangle {
+            property <bool> logo: root.hero.has-logo && !Theme.light;
+            property <float> shape: max(1, root.hero.logo.width) / max(1, root.hero.logo.height);
+            height: logo ? picture.height : name.preferred-height;
+            name := Text { x: 0; y: 0; width: parent.width; visible: !parent.logo; text: root.hero.name; color: Theme.text; font-size: root.hero.name.character-count > 26 ? 44px : 62px; font-weight: 600; letter-spacing: -1.4px; overflow: elide; }
+            picture := Image {
+                x: 0;
+                y: parent.height - self.height;
+                width: min(440px, parent.width, 112px * parent.shape);
+                height: self.width / parent.shape;
+                source: root.hero.logo;
+                image-fit: contain;
+                accessible-role: image;
+                accessible-label: root.hero.name;
+                opacity: parent.logo ? 1 : 0;
+                animate opacity { duration: Theme.enter; easing: ease-out; }
+            }
+        }
         Text { text: root.hero.facts; color: Theme.text; font-size: 15px; font-weight: 500; overflow: elide; }
         if root.hero.overview != "": Rectangle {
             height: 70px;

@@ -416,6 +416,7 @@ impl Lumen {
                     && let Some(mut hero) = heroes.row_data(index)
                 {
                     set_picture(&mut hero, image);
+                    let key = hero.key.clone();
                     heroes.set_row_data(index, hero.clone());
                     // První na jeviště přijde film, jehož obraz dorazí nejdřív.
                     if lumen.app(|app| app.get_page() != Page::Detail)
@@ -423,9 +424,38 @@ impl Lumen {
                     {
                         lumen.set_stage(hero);
                     }
+                    let Some(logo) = lumen.large_logo(&key).await else {
+                        return;
+                    };
+                    if let Some(mut hero) = heroes.row_data(index) {
+                        (hero.logo, hero.has_logo) = (logo.clone(), true);
+                        heroes.set_row_data(index, hero);
+                    }
+                    lumen.change_stage(&key, |hero| (hero.logo, hero.has_logo) = (logo, true));
                 }
             });
         }
+    }
+
+    async fn large_logo(&self, key: &str) -> Option<Image> {
+        let url = self.find_logo(key).await.filter(|url| !url.is_empty())?;
+        self.images.large(&url).await
+    }
+
+    /// Doplní film, který je právě na jevišti. Když už tam je jiný, nic neudělá.
+    fn change_stage(&self, key: &str, change: impl FnOnce(&mut Hero)) {
+        let mut hero = self.on_stage();
+        if hero.key != key {
+            return;
+        }
+        change(&mut hero);
+        self.app(|app| {
+            if app.get_stage_second() {
+                app.set_stage_b(hero);
+            } else {
+                app.set_stage_a(hero);
+            }
+        });
     }
 
     /// Prolne jeviště na další film.
@@ -452,8 +482,8 @@ impl Lumen {
         })
     }
 
-    /// Ukáže film hned s malým obrázkem z plakátu a velký doplní, až se stáhne.
-    pub fn stage_entry(self: &Rc<Self>, entry: Entry, small: Option<Image>) {
+    /// Ukáže film hned s malým obrázkem a logem z plakátu a velké doplní, až se stáhnou.
+    pub fn stage_entry(self: &Rc<Self>, entry: Entry, small: Option<Tile>) {
         let url = if entry.title.background.is_empty() {
             entry.title.poster.clone()
         } else {
@@ -463,9 +493,13 @@ impl Lumen {
         if self.on_stage().key == hero.key {
             return;
         }
+        if let Some(tile) = &small {
+            (hero.logo, hero.has_logo) = (tile.logo.clone(), tile.has_logo);
+        }
+        let small = small.filter(|tile| tile.loaded);
         let shown = small.is_some();
-        if let Some(image) = small {
-            set_picture(&mut hero, image);
+        if let Some(tile) = small {
+            set_picture(&mut hero, tile.image);
             self.set_stage(hero.clone());
         } else {
             next(&self.browse.stage);
@@ -476,20 +510,17 @@ impl Lumen {
             if lumen.browse.stage.get() != turn {
                 return;
             }
-            let found = large.is_some();
-            if let Some(image) = large {
-                set_picture(&mut hero, image);
-            }
+            let key = hero.key.clone();
             if !shown {
+                if let Some(image) = large {
+                    set_picture(&mut hero, image);
+                }
                 lumen.set_stage(hero);
-            } else if found {
-                lumen.app(|app| {
-                    if app.get_stage_second() {
-                        app.set_stage_b(hero);
-                    } else {
-                        app.set_stage_a(hero);
-                    }
-                });
+            } else if let Some(image) = large {
+                lumen.change_stage(&key, |hero| set_picture(hero, image));
+            }
+            if let Some(logo) = lumen.large_logo(&key).await {
+                lumen.change_stage(&key, |hero| (hero.logo, hero.has_logo) = (logo, true));
             }
         });
     }
@@ -519,7 +550,7 @@ impl Lumen {
                 if let Some(entry) = entry
                     && lumen.app(|app| app.get_page() == Page::Home)
                 {
-                    lumen.stage_entry(entry, tile.loaded.then(|| tile.image.clone()));
+                    lumen.stage_entry(entry, Some(tile.clone()));
                 }
             });
     }

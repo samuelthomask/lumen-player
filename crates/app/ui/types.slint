@@ -6,7 +6,7 @@ export struct Choice { id: string, name: string, on: bool }
 export struct Episode { id: string, title: string, overview: string, current: bool }
 export struct SourceRow { index: int, name: string, details: string, addon: string, quality: string, playable: bool, browser: bool }
 export struct AddonRow { id: int, name: string, version: string, description: string, enabled: bool, configurable: bool }
-export struct Hero { key: string, kind: string, name: string, facts: string, overview: string, image: image, loaded: bool, tint: color, tinted: bool }
+export struct Hero { key: string, kind: string, name: string, logo: image, has-logo: bool, facts: string, overview: string, image: image, loaded: bool, tint: color, tinted: bool }
 // Vzhled: velikosti a průhlednost v procentech, schování ovládání v milisekundách.
 export struct Look { style: int, accent: int, ambient: bool, motion: bool, size: int, hud-size: int, hud-clear: int, hud-hide: int }
 
