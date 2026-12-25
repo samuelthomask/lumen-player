@@ -59,6 +59,31 @@ async fn tile_logo_prefers_the_app_language() {
 }
 
 #[tokio::test]
+async fn lists_skip_little_known_foreign_titles() {
+    let tmdb = serve(|_| {
+        (
+            200,
+            r#"{"results":[
+        {"id":1,"title":"A","original_language":"en","vote_count":3},
+        {"id":2,"title":"B","original_language":"tr","vote_count":80},
+        {"id":3,"title":"C","original_language":"ko","vote_count":18000},
+        {"id":4,"title":"D","original_language":"cs","vote_count":1}]}"#,
+        )
+    })
+    .await;
+    let ids =
+        |items: Vec<lumen_catalog::Item>| items.iter().map(|item| item.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(tmdb.list(Kind::Movie, List::Popular, 1).await.unwrap()),
+        [1, 3, 4]
+    );
+    assert_eq!(
+        ids(tmdb.genre(Kind::Movie, 18, 1).await.unwrap()),
+        [1, 3, 4]
+    );
+}
+
+#[tokio::test]
 async fn search_skips_people() {
     let tmdb = serve(|_| (200, r#"{"results":[{"id":1,"media_type":"person","name":"A"},{"id":2,"media_type":"tv","name":"B","first_air_date":""}]}"#)).await;
     let found = tmdb.search("Pelíšky & spol").await.unwrap();

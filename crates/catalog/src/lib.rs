@@ -127,7 +127,7 @@ impl Tmdb {
             List::TopRated => format!("/{kind_path}/top_rated"),
         };
         let reply = self.get(&path, &[("page", &page.to_string())]).await?;
-        Ok(items(&reply, Some(kind)))
+        Ok(familiar(&reply, kind))
     }
 
     pub async fn genre(&self, kind: Kind, genre: u64, page: u32) -> Result<Vec<Item>, Error> {
@@ -140,7 +140,7 @@ impl Tmdb {
             .iter()
             .map(|(name, value)| (*name, value.as_str()))
             .collect();
-        Ok(items(&self.get(&path, &query).await?, Some(kind)))
+        Ok(familiar(&self.get(&path, &query).await?, kind))
     }
 
     pub async fn genres(&self, kind: Kind) -> Result<Vec<Genre>, Error> {
@@ -312,6 +312,21 @@ fn english(reply: &Value, key: &str) -> String {
         .find(|entry| entry["iso_639_1"] == "en")
         .map(|entry| text(&entry["data"][key]))
         .unwrap_or_default()
+}
+
+/// Žebříčky TMDB jsou z celého světa. Z cizích jazyků zůstane jen to, co zná hodně lidí,
+/// místní filmy, které u nás nikdo nehraje, vypadnou. Hledání nic nevynechává.
+fn familiar(reply: &Value, kind: Kind) -> Vec<Item> {
+    const KNOWN: u64 = 500;
+    list(&reply["results"])
+        .filter(|entry| {
+            entry["original_language"]
+                .as_str()
+                .is_none_or(|language| matches!(language, "cs" | "sk" | "en"))
+                || entry["vote_count"].as_u64().unwrap_or(0) >= KNOWN
+        })
+        .filter_map(|entry| item(entry, Some(kind)))
+        .collect()
 }
 
 fn items(reply: &Value, kind: Option<Kind>) -> Vec<Item> {

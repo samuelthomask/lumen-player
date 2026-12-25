@@ -17,7 +17,6 @@ use crate::{Choice, Hero, Page, Row, Tile};
 const HEROES: usize = 6;
 const ADDON_ROWS: usize = 12;
 const ROW_LENGTH: usize = 30;
-const TMDB_PAGE: usize = 20;
 
 /// Při přejíždění přes řadu se jeviště nemá měnit s každým plakátem.
 const PEEK_AFTER: Duration = Duration::from_millis(280);
@@ -792,11 +791,6 @@ impl Lumen {
                 &catalog,
                 Catalog::Tmdb(..) | Catalog::Addon { skip: true, .. }
             );
-            let whole_page = if matches!(catalog, Catalog::Tmdb(..)) {
-                TMDB_PAGE
-            } else {
-                1
-            };
             let result = lumen.load(catalog, genre, page, count).await;
             if lumen.browse.found.get() != turn {
                 return;
@@ -814,7 +808,7 @@ impl Lumen {
             lumen.add_tiles(&tiles, entries);
             lumen.app(|app| {
                 app.set_found_loading(false);
-                app.set_found_more(paged && got >= whole_page);
+                app.set_found_more(paged && got > 0);
             });
         });
     }
