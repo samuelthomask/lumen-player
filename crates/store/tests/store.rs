@@ -88,6 +88,10 @@ fn remembers_where_you_stopped() {
     );
     assert_eq!(store.position("movie", "tt1", "tt1:1:2").unwrap(), 60.0);
     assert_eq!(store.position("movie", "tt1", "tt1:1:3").unwrap(), 0.0);
+    store.clear_progress("movie", "tt1").unwrap();
+    assert!(store.in_progress().unwrap().is_empty());
+    assert_eq!(store.position("movie", "tt1", "tt1:1:2").unwrap(), 0.0);
+    store.save_progress(&progress).unwrap();
     progress.position = 96.0;
     store.save_progress(&progress).unwrap();
     assert!(store.in_progress().unwrap().is_empty());

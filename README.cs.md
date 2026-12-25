@@ -82,7 +82,7 @@ Instaluje se vedle původního [Lumenu](https://github.com/samuelthomask/lumen),
 
 ## 🍿 Odkud vzít obsah
 
-Po instalaci je Lumen Player prázdný. V **Doplňcích** vlož adresu doplňku, který používáš. Do hledání můžeš vložit i přímý odkaz na video. Katalog filmů a seriálů z TMDB se zapne bezplatným klíčem v **Nastavení**.
+Po instalaci je Lumen Player prázdný. V **Doplňcích** vlož adresu doplňku, který používáš. Do hledání můžeš vložit i přímý odkaz na video. Katalog filmů a seriálů z TMDB funguje hned.
 
 ## 🔒 Soukromí
 

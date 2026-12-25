@@ -82,7 +82,7 @@ It installs side by side with the original [Lumen](https://github.com/samuelthom
 
 ## 🍿 How to get content
 
-Lumen Player is empty after installation. Paste the address of an addon you use in **Addons**. You can also paste a direct video link into search. The TMDB movie and series catalog is enabled with a free key in **Settings**.
+Lumen Player is empty after installation. Paste the address of an addon you use in **Addons**. You can also paste a direct video link into search. The TMDB movie and series catalog works right away.
 
 ## 🔒 Privacy
 

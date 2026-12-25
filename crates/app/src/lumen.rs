@@ -212,11 +212,12 @@ impl Lumen {
         if let Some(ui) = self.ui.upgrade() {
             T::get(&ui).set_cs(self.czech.get());
         }
-        let saved = self.saved(self.store.borrow().setting("tmdb")).flatten();
-        let key = saved
-            .or_else(|| option_env!("LUMEN_TMDB_KEY").map(str::to_owned))
+        // Vydaná aplikace má klíč v sobě. Dřív uložený poslouží jen sestavení bez něj.
+        let key = option_env!("LUMEN_TMDB_KEY")
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
+            .or_else(|| self.saved(self.store.borrow().setting("tmdb")).flatten())
             .filter(|key| !key.is_empty());
-        self.app(|app| app.set_has_tmdb(key.is_some()));
         *self.tmdb.borrow_mut() = key.map(|key| tmdb(&key, self.czech.get()));
         self.logos.borrow_mut().clear();
         self.show_filters();
@@ -242,6 +243,7 @@ impl Lumen {
         on!(on_go, |lumen, page| lumen.go(page));
         on!(on_back, |lumen| lumen.back());
         on!(on_open, |lumen, key| lumen.open(&key));
+        on!(on_stop_watching, |lumen, key| lumen.stop_watching(&key));
         on!(on_peek, |lumen, tile, on| lumen.peek(tile, on));
         on!(on_show_hero, |lumen, index| lumen.show_hero(index));
         on!(on_next_hero, |lumen| lumen.next_hero());
@@ -287,15 +289,6 @@ impl Lumen {
         on!(on_install_update, |lumen| lumen.install_update());
         on!(on_hide_update, |lumen| lumen.hide_update());
         on!(on_stop, |lumen| lumen.leave_player());
-        on!(on_save_tmdb, |lumen, key| {
-            if lumen
-                .saved(lumen.store.borrow().set_setting("tmdb", key.trim()))
-                .is_some()
-            {
-                lumen.apply_language();
-                lumen.toast(lumen.t("Klíč je uložený.", "The key is saved."), false);
-            }
-        });
         on!(on_set_czech, |lumen, czech| {
             lumen.czech.set(czech);
             lumen.saved(

@@ -21,6 +21,7 @@ export component RoundButton inherits Rectangle {
     // Bez podkladu, dokud na něj nenajede myš.
     in property <bool> bare;
     in property <bool> danger;
+    out property <bool> hovered: touch.has-hover;
     callback clicked;
     width: size;
     height: size;
@@ -134,7 +135,6 @@ export component Chips inherits Flickable {
 export component Field inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> hint;
-    in property <bool> secret;
     in property <string> shape;
     callback accepted(string);
     height: 46px;
@@ -153,7 +153,6 @@ export component Field inherits Rectangle {
             input := TextInput {
                 accessible-label: root.hint;
                 single-line: true;
-                input-type: root.secret ? InputType.password : InputType.text;
                 color: Theme.text;
                 selection-background-color: Theme.accent;
                 font-size: 15px;
@@ -172,7 +171,10 @@ export component Card inherits Rectangle {
     in property <int> order;
     // Pod myší ukáže svůj film na jevišti.
     in property <bool> peeks;
-    property <bool> lit: touch.has-hover || focus.has-focus;
+    // Křížek, který titul odebere z rozkoukaných.
+    in property <bool> removable;
+    property <bool> on-cross;
+    property <bool> lit: touch.has-hover || on-cross || focus.has-focus;
     changed lit => { if root.peeks { App.peek(root.tile, root.lit); } }
     property <float> birth: 0;
     animate birth { duration: Theme.enter; delay: Theme.motion ? min(root.order, 8) * 30ms : 0ms; easing: Theme.ease-enter; }
@@ -255,6 +257,28 @@ export component Card inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { App.open(root.tile.key); } }
+    if root.removable: Rectangle {
+        x: parent.width - self.width - 10px;
+        y: root.lit ? 4px : 10px;
+        animate y { duration: Theme.enter; easing: Theme.ease-enter; }
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: Theme.panel;
+        RoundButton {
+            size: 32px;
+            bare: true;
+            danger: true;
+            shape: Icons.close;
+            label: T.t("Odebrat z rozkoukaných", "Remove from Continue watching");
+            changed hovered => { root.on-cross = self.hovered; }
+            clicked => {
+                // Odebraný plakát už odjezd myši neohlásí.
+                App.peek(root.tile, false);
+                App.stop-watching(root.tile.key);
+            }
+        }
+    }
 }
 
 // Točící se kroužek místo nápisu „Načítám“.
@@ -334,7 +358,7 @@ export component Shelf inherits Rectangle {
         y: 38px;
         height: parent.height - 38px;
         content-width: max(self.width, root.shelf.tiles.length * root.step - 24px + 2 * root.side);
-        for tile[i] in root.shelf.tiles: Card { x: root.side + i * root.step; y: 12px; width: root.card; height: root.card * 9 / 16 + 54px; tile: tile; order: i; peeks: true; }
+        for tile[i] in root.shelf.tiles: Card { x: root.side + i * root.step; y: 12px; width: root.card; height: root.card * 9 / 16 + 54px; tile: tile; order: i; peeks: true; removable: root.shelf.removable; }
     }
 }
 

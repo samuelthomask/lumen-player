@@ -368,6 +368,7 @@ impl Lumen {
                     let row = Row {
                         title: title.into(),
                         tiles: lumen.tiles(entries),
+                        removable: false,
                     };
                     lumen.browse.rows.borrow_mut()[index + 1] = Some(row);
                 }
@@ -623,12 +624,27 @@ impl Lumen {
                     .t("Pokračovat ve sledování", "Continue watching")
                     .into(),
                 tiles,
+                removable: true,
             }
         });
         if let Some(first) = self.browse.rows.borrow_mut().first_mut() {
             *first = row;
         }
         self.show_rows();
+    }
+
+    /// Křížek na plakátu: titul zmizí z rozkoukaných i s uloženým místem.
+    pub fn stop_watching(self: &Rc<Self>, key: &str) {
+        let title = self
+            .entries
+            .borrow()
+            .get(key)
+            .map(|entry| entry.title.clone());
+        let Some(title) = title else {
+            return;
+        };
+        self.saved(self.store.borrow().clear_progress(&title.kind, &title.id));
+        self.refresh_continue();
     }
 
     pub fn refresh_library(self: &Rc<Self>) {

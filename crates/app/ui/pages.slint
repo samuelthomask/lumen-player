@@ -117,12 +117,11 @@ export component HomePage inherits Flickable {
                 spacing: 18px;
                 alignment: center;
                 Heading { text: T.t("Zatím tu nic není", "Nothing here yet"); font-size: 54px; }
-                Body { font-size: 17px; text: T.t("Filmy a seriály se tu ukážou, až vložíš klíč TMDB v Nastavení nebo přidáš doplněk.", "Movies and series appear here once you enter a TMDB key in Settings or add an addon."); }
+                Body { font-size: 17px; text: T.t("Filmy a seriály se tu ukážou, až přidáš doplněk.", "Movies and series appear here once you add an addon."); }
                 HorizontalLayout {
                     alignment: start;
                     spacing: 12px;
-                    Pill { text: T.t("Nastavení", "Settings"); primary: true; clicked => { App.go(Page.settings); } }
-                    Pill { text: T.t("Doplňky", "Addons"); clicked => { App.go(Page.addons); } }
+                    Pill { text: T.t("Doplňky", "Addons"); primary: true; clicked => { App.go(Page.addons); } }
                 }
             }
         }
@@ -341,13 +340,6 @@ export component SettingsPage inherits Scroll {
         }
     }
     HorizontalLayout { alignment: start; Pill { text: T.t("Vrátit výchozí vzhled", "Reset appearance"); clicked => { App.reset-look(); } } }
-    Label { text: T.t("KATALOG TMDB", "TMDB CATALOG"); }
-    Body { text: App.has-tmdb ? T.t("Klíč je nastavený. Nový klíč ho nahradí.", "A key is set. A new one replaces it.") : T.t("Bezplatný klíč získáš na themoviedb.org v nastavení účtu, sekce API.", "Get a free key at themoviedb.org, in account settings under API."); }
-    HorizontalLayout {
-        spacing: 12px;
-        key := Field { hint: T.t("Klíč TMDB", "TMDB key"); secret: true; accepted(text) => { App.save-tmdb(text); self.text = ""; } }
-        Pill { text: T.t("Uložit", "Save"); primary: true; clicked => { App.save-tmdb(key.text); key.text = ""; } }
-    }
     Label { text: T.t("O APLIKACI", "ABOUT"); }
     HorizontalLayout {
         spacing: 14px;
