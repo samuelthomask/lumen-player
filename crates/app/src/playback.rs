@@ -7,12 +7,14 @@ use std::time::{Duration, Instant};
 use lumen_addons::Subtitle;
 use lumen_player::{Event, Media, Player, Track, TrackKind};
 use lumen_store::{Progress, Title};
+use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::browse::{choice, patch};
 use crate::detail::Part;
 use crate::discord;
 use crate::lumen::Lumen;
+use crate::prefer;
 use crate::{Choice, Page};
 
 const POLL: Duration = Duration::from_millis(100);
@@ -30,16 +32,51 @@ pub struct Request {
     pub title: Title,
     pub video: String,
     pub label: String,
-    pub subtitles: Vec<Subtitle>,
+    /// Nabídnuté titulky a název doplňku, ze kterého jsou.
+    pub subtitles: Vec<(String, Subtitle)>,
     pub release: Release,
 }
 
-/// Odkud zdroj je, ať se u dalšího dílu vybere stejný.
-#[derive(Clone, Default)]
+/// Odkud zdroj je a co si k němu uživatel vybral. Podle toho se pustí další díl i pokračování.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Release {
     pub addon: String,
     pub group: String,
     pub quality: Option<u16>,
+    pub text: String,
+    pub audio: Option<Picked>,
+    pub subtitle: Option<Subtitles>,
+}
+
+/// Číslo stopy platí jen pro stejný zdroj, jinde se hledá podle jazyka.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Picked {
+    id: Option<i64>,
+    lang: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum Subtitles {
+    Off,
+    Track(Picked),
+    Offered { name: String, lang: String },
+}
+
+impl Release {
+    /// Převezme výběr zvuku a titulků z posledního přehrávání téhož titulu.
+    fn inherit(&mut self, last: Self) {
+        let same = last.addon == self.addon && last.text == self.text;
+        let fit = |picked: Picked| Picked {
+            id: picked.id.filter(|_| same),
+            ..picked
+        };
+        self.audio = last.audio.map(fit);
+        self.subtitle = last.subtitle.map(|subtitle| match subtitle {
+            Subtitles::Track(picked) => Subtitles::Track(fit(picked)),
+            other => other,
+        });
+    }
 }
 
 pub struct Playback {
@@ -55,6 +92,8 @@ pub struct Playback {
     next_hidden: bool,
     /// Do načtení nového videa ještě můžou dobíhat zprávy o předchozím.
     loaded: bool,
+    /// Titulky z doplňku už jsou vybrané, samy se nemění.
+    subtitles_done: bool,
     shown: Option<discord::Shown>,
     pub turn: u64,
     position: f64,
@@ -78,6 +117,7 @@ impl Playback {
             next: None,
             next_hidden: false,
             loaded: false,
+            subtitles_done: false,
             shown: None,
             turn: 0,
             position: 0.0,
@@ -101,7 +141,11 @@ fn clock(seconds: f64) -> String {
 }
 
 impl Lumen {
-    pub fn play(self: &Rc<Self>, request: Request) {
+    pub fn play(self: &Rc<Self>, mut request: Request) {
+        if let Some(last) = self.last_release(&request.title) {
+            request.release.inherit(last);
+        }
+        self.save_release(&request);
         if let Err(problem) = self.start_player(&request) {
             self.stop_playing();
             return self.toast(&problem, true);
@@ -112,6 +156,7 @@ impl Lumen {
             playback.next = None;
             playback.next_hidden = false;
             playback.loaded = false;
+            playback.subtitles_done = false;
             playback.turn += 1;
             playback.position = 0.0;
             playback.duration = 0.0;
@@ -281,10 +326,6 @@ impl Lumen {
             #[cfg(not(windows))]
             let window = None;
             let player = Player::new(window).map_err(failed)?;
-            if self.czech.get() {
-                let _ = player.set_str("alang", "cs,cze,ces");
-                let _ = player.set_str("slang", "cs,cze,ces,sk,slo,slk");
-            }
             playback.player = Some(player);
         }
         #[cfg(windows)]
@@ -294,6 +335,7 @@ impl Lumen {
         let player = playback.player.as_ref().ok_or("")?;
         let volume = self.app(|app| app.get_volume());
         let _ = player.set_f64("volume", f64::from(volume));
+        self.choose_tracks(player, &request.release);
         player
             .load(&Media {
                 url: request.url.clone(),
@@ -301,6 +343,69 @@ impl Lumen {
                 start,
             })
             .map_err(failed)
+    }
+
+    /// Nastaví mpv, jaký zvuk a titulky má u nového videa vybrat samo.
+    fn choose_tracks(self: &Rc<Self>, player: &Player, release: &Release) {
+        let codes = |lang: &str, usual: &str| {
+            let langs = [lang, usual];
+            let langs: Vec<_> = langs.into_iter().filter(|lang| !lang.is_empty()).collect();
+            langs.join(",")
+        };
+        let (audio, subtitles) = self.languages();
+        let picked = release.audio.clone().unwrap_or_default();
+        let _ = player.set_str("alang", &codes(&picked.lang, prefer::audio(&audio)));
+        let id = picked.id.map_or("auto".into(), |id| id.to_string());
+        let _ = player.set_str("aid", &id);
+
+        let usual = prefer::subtitles(&subtitles);
+        let (id, lang) = match &release.subtitle {
+            Some(Subtitles::Off | Subtitles::Offered { .. }) => ("no".into(), ""),
+            Some(Subtitles::Track(picked)) => (
+                picked.id.map_or("auto".into(), |id| id.to_string()),
+                picked.lang.as_str(),
+            ),
+            None if subtitles == prefer::OFF => ("no".into(), ""),
+            None => ("auto".into(), ""),
+        };
+        let _ = player.set_str("slang", &codes(lang, usual));
+        let _ = player.set_str("sid", &id);
+    }
+
+    // ---------- Naposledy vybraný zdroj, zvuk a titulky ----------
+
+    pub fn last_release(self: &Rc<Self>, title: &Title) -> Option<Release> {
+        if title.id.is_empty() {
+            return None;
+        }
+        let saved = self.store.borrow().source(&title.kind, &title.id);
+        serde_json::from_str(&self.saved(saved)??).ok()
+    }
+
+    fn save_release(self: &Rc<Self>, request: &Request) {
+        let (title, release) = (&request.title, &request.release);
+        if title.id.is_empty() {
+            return;
+        }
+        if let Ok(json) = serde_json::to_string(release) {
+            let result = self
+                .store
+                .borrow()
+                .save_source(&title.kind, &title.id, &json);
+            self.saved(result);
+        }
+    }
+
+    fn remember_choice(self: &Rc<Self>, change: impl FnOnce(&mut Release)) {
+        let request = {
+            let mut playback = self.playback.borrow_mut();
+            let Some(current) = &mut playback.current else {
+                return;
+            };
+            change(&mut current.release);
+            current.clone()
+        };
+        self.save_release(&request);
     }
 
     #[cfg(windows)]
@@ -366,6 +471,7 @@ impl Lumen {
                 Event::Loaded => {
                     self.playback.borrow_mut().loaded = true;
                     self.app(|app| app.set_buffering(false));
+                    self.offer_subtitles();
                 }
                 Event::Position(_) | Event::Ended if !self.playback.borrow().loaded => {}
                 Event::Buffering(on) => self.app(|app| app.set_buffering(on)),
@@ -391,6 +497,7 @@ impl Lumen {
                 Event::Tracks(tracks) => {
                     self.playback.borrow_mut().tracks = tracks;
                     self.show_tracks();
+                    self.offer_subtitles();
                 }
                 Event::Hdr(on) => {
                     self.playback.borrow_mut().hdr_video = on;
@@ -667,6 +774,55 @@ impl Lumen {
 
     // ---------- Zvuk a titulky ----------
 
+    /// Když video nemá titulky ve zvoleném jazyce, vezme je z doplňku.
+    fn offer_subtitles(self: &Rc<Self>) {
+        let (_, wanted) = self.languages();
+        let found = {
+            let playback = self.playback.borrow();
+            let Some(current) = &playback.current else {
+                return;
+            };
+            if playback.subtitles_done || !playback.loaded {
+                return;
+            }
+            let codes = prefer::subtitles(&wanted);
+            // Komu hraje zvuk v tomhle jazyce, ten titulky nepotřebuje.
+            let known = |track: &Track| track.selected && prefer::matches(codes, &track.lang);
+            match &current.release.subtitle {
+                Some(Subtitles::Offered { name, lang }) => {
+                    let offers = current.subtitles.iter().enumerate();
+                    offers
+                        .filter(|(_, (_, subtitle))| subtitle.lang == *lang)
+                        .map(|(index, _)| index)
+                        .find(|index| offer_name(&current.subtitles, *index) == *name)
+                }
+                Some(_) => None,
+                None if wanted == prefer::OFF || playback.tracks.iter().any(known) => None,
+                None => codes.split(',').find_map(|code| {
+                    let mut offers = current.subtitles.iter();
+                    offers.position(|(_, subtitle)| prefer::matches(code, &subtitle.lang))
+                }),
+            }
+        };
+        if let Some(index) = found {
+            self.playback.borrow_mut().subtitles_done = true;
+            self.add_offered(index);
+        }
+    }
+
+    fn add_offered(&self, index: usize) {
+        let playback = self.playback.borrow();
+        let Some(current) = &playback.current else {
+            return;
+        };
+        if let (Some(player), Some((_, subtitle))) =
+            (&playback.player, current.subtitles.get(index))
+        {
+            let name = offer_name(&current.subtitles, index);
+            let _ = player.add_subtitles(&subtitle.url, &name, &subtitle.lang);
+        }
+    }
+
     /// Titulky z addonů se jen nabídnou; stáhnou se, až je uživatel vybere.
     fn load_subtitles(self: &Rc<Self>, turn: u64, request: &Request) {
         let kind = request.title.kind.clone();
@@ -684,10 +840,15 @@ impl Lumen {
                         return;
                     }
                     if let Some(current) = &mut playback.current {
-                        current.subtitles.extend(found);
+                        let name = &addon.manifest.name;
+                        let found = found.into_iter();
+                        current
+                            .subtitles
+                            .extend(found.map(|subtitle| (name.clone(), subtitle)));
                     }
                 }
                 lumen.show_tracks();
+                lumen.offer_subtitles();
             });
         }
     }
@@ -713,16 +874,22 @@ impl Lumen {
                 track.selected,
             )
         }));
-        let offered = playback
+        let offers = playback
             .current
-            .iter()
-            .flat_map(|current| current.subtitles.iter().enumerate());
+            .as_ref()
+            .map_or(&[][..], |current| &current.subtitles);
         // Titulky, které už mpv načetlo, jsou v nabídce jako stopa.
-        let loaded =
-            |index| tracks(TrackKind::Subtitle).any(|track| track.title == self.offer_name(index));
-        let mut offered: Vec<_> = offered.filter(|(index, _)| !loaded(*index)).collect();
+        let loaded = |index, lang: &str| {
+            let name = offer_name(offers, index);
+            tracks(TrackKind::Subtitle).any(|track| track.title == name && track.lang == lang)
+        };
+        let mut offered: Vec<_> = offers
+            .iter()
+            .enumerate()
+            .filter(|(index, (_, subtitle))| !loaded(*index, &subtitle.lang))
+            .collect();
         // Čeština a slovenština první, zbytek podle jazyka.
-        offered.sort_by_key(|(_, subtitle)| {
+        offered.sort_by_key(|(_, (_, subtitle))| {
             let rank = match subtitle.lang.to_lowercase().as_str() {
                 "cs" | "cze" | "ces" => 0,
                 "sk" | "slo" | "slk" => 1,
@@ -730,12 +897,14 @@ impl Lumen {
             };
             (rank, subtitle.lang.clone())
         });
-        subtitles.extend(offered.into_iter().map(|(index, subtitle)| {
-            choice(
-                format!("e{index}"),
-                self.subtitle_name(index, subtitle),
-                false,
-            )
+        subtitles.extend(offered.into_iter().map(|(index, (_, subtitle))| {
+            let language = if subtitle.lang.is_empty() {
+                self.t("Titulky", "Subtitles").into()
+            } else {
+                self.language(&subtitle.lang)
+            };
+            let name = offer_name(offers, index);
+            choice(format!("e{index}"), format!("{language} · {name}"), false)
         }));
         self.app(|app| {
             app.set_audio_tracks(patch(app.get_audio_tracks(), audio));
@@ -748,6 +917,7 @@ impl Lumen {
             "cs" | "cze" | "ces" => self.t("Čeština", "Czech").into(),
             "sk" | "slo" | "slk" => self.t("Slovenština", "Slovak").into(),
             "en" | "eng" => self.t("Angličtina", "English").into(),
+            "ja" | "jpn" => self.t("Japonština", "Japanese").into(),
             _ => code.into(),
         }
     }
@@ -761,41 +931,89 @@ impl Lumen {
         }
     }
 
-    fn offer_name(&self, index: usize) -> String {
-        format!("{} {}", self.t("doplněk", "addon"), index + 1)
+    fn player_property(&self, name: &str) -> Option<String> {
+        self.playback.borrow().player.as_ref()?.get(name)
     }
 
-    fn subtitle_name(&self, index: usize, subtitle: &Subtitle) -> String {
-        let language = if subtitle.lang.is_empty() {
-            self.t("Titulky", "Subtitles").into()
-        } else {
-            self.language(&subtitle.lang)
-        };
-        format!("{language} · {}", self.offer_name(index))
+    fn picked(&self, kind: TrackKind, id: i64) -> Picked {
+        let playback = self.playback.borrow();
+        let mut tracks = playback.tracks.iter();
+        let track = tracks.find(|track| track.kind == kind && track.id == id);
+        Picked {
+            id: Some(id),
+            lang: track.map(|track| track.lang.clone()).unwrap_or_default(),
+        }
     }
 
-    pub fn choose_audio(&self, id: &str) {
-        self.with_player(|player| player.select(TrackKind::Audio, id.parse().ok()));
+    pub fn choose_audio(self: &Rc<Self>, id: &str) {
+        let Ok(id) = id.parse() else { return };
+        self.with_player(|player| player.select(TrackKind::Audio, Some(id)));
+        if self.player_property("seekable").as_deref() == Some("no") {
+            self.toast(
+                self.t(
+                    "V tomhle zdroji zvuk naskočí až za minutu nebo dvě. Rychlejší je zvolit jiný zdroj.",
+                    "This source needs a minute or two to switch audio. Another source will be faster.",
+                ),
+                false,
+            );
+        }
+        let picked = self.picked(TrackKind::Audio, id);
+        self.remember_choice(|release| release.audio = Some(picked));
     }
 
     pub fn choose_subtitles(self: &Rc<Self>, id: &str) {
+        self.playback.borrow_mut().subtitles_done = true;
         if let Some(index) = id
             .strip_prefix('e')
             .and_then(|index| index.parse::<usize>().ok())
         {
-            let playback = self.playback.borrow();
-            let subtitle = playback
-                .current
-                .as_ref()
-                .and_then(|current| current.subtitles.get(index));
-            if let (Some(player), Some(subtitle)) = (&playback.player, subtitle) {
-                let name = self.offer_name(index);
-                let _ = player.add_subtitles(&subtitle.url, &name, &subtitle.lang);
+            self.add_offered(index);
+            let offers = {
+                let playback = self.playback.borrow();
+                let current = playback.current.as_ref();
+                current.map(|current| current.subtitles.clone())
+            };
+            if let Some((_, subtitle)) = offers.as_ref().and_then(|offers| offers.get(index)) {
+                let (name, lang) = (
+                    offer_name(offers.as_deref().unwrap_or_default(), index),
+                    subtitle.lang.clone(),
+                );
+                self.remember_choice(|release| {
+                    release.subtitle = Some(Subtitles::Offered { name, lang });
+                });
             }
             return;
         }
         let track = id.strip_prefix('t').and_then(|id| id.parse().ok());
         self.with_player(|player| player.select(TrackKind::Subtitle, track));
+        let subtitle = self.picked_subtitle(track);
+        self.remember_choice(|release| release.subtitle = Some(subtitle));
+    }
+
+    fn picked_subtitle(&self, track: Option<i64>) -> Subtitles {
+        let Some(id) = track else {
+            return Subtitles::Off;
+        };
+        let playback = self.playback.borrow();
+        let offers = playback
+            .current
+            .as_ref()
+            .map_or(&[][..], |current| &current.subtitles);
+        let mut tracks = playback.tracks.iter();
+        let track = tracks.find(|track| track.kind == TrackKind::Subtitle && track.id == id);
+        // Už načtené titulky z doplňku jsou stopa jen do konce přehrávání.
+        let offered = track.filter(|track| {
+            (0..offers.len()).any(|index| {
+                offers[index].1.lang == track.lang && offer_name(offers, index) == track.title
+            })
+        });
+        match offered {
+            Some(track) => Subtitles::Offered {
+                name: track.title.clone(),
+                lang: track.lang.clone(),
+            },
+            None => Subtitles::Track(self.picked(TrackKind::Subtitle, id)),
+        }
     }
 
     pub fn subtitles_from_file(self: &Rc<Self>) {
@@ -815,9 +1033,63 @@ impl Lumen {
     }
 }
 
+/// Název doplňku; když má v jednom jazyce víc titulků, dostanou od druhých číslo.
+fn offer_name(offers: &[(String, Subtitle)], index: usize) -> String {
+    let (name, subtitle) = &offers[index];
+    let before = offers[..index]
+        .iter()
+        .filter(|(other, entry)| other == name && entry.lang == subtitle.lang)
+        .count();
+    if before == 0 {
+        name.clone()
+    } else {
+        format!("{name} {}", before + 1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::clock;
+    use super::*;
+
+    #[test]
+    fn subtitles_carry_the_addon_name() {
+        let offer = |addon: &str, lang: &str| {
+            let subtitle = serde_json::json!({"url": "https://a.cz", "lang": lang});
+            (addon.to_owned(), serde_json::from_value(subtitle).unwrap())
+        };
+        let offers = [
+            offer("Premium", "cze"),
+            offer("Premium", "eng"),
+            offer("Premium", "cze"),
+            offer("Jiné", "cze"),
+        ];
+        let names: Vec<_> = (0..4).map(|index| offer_name(&offers, index)).collect();
+        assert_eq!(names, ["Premium", "Premium", "Premium 2", "Jiné"]);
+    }
+
+    #[test]
+    fn track_numbers_stay_only_with_the_same_source() {
+        let last = Release {
+            addon: "A".into(),
+            text: "film".into(),
+            audio: Some(Picked {
+                id: Some(2),
+                lang: "cze".into(),
+            }),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&last).unwrap();
+        for (text, id) in [("film", Some(2)), ("jiný", None)] {
+            let mut now = Release {
+                addon: "A".into(),
+                text: text.into(),
+                ..Default::default()
+            };
+            now.inherit(serde_json::from_str(&json).unwrap());
+            let audio = now.audio.unwrap();
+            assert_eq!((audio.id, audio.lang.as_str()), (id, "cze"));
+        }
+    }
 
     #[test]
     fn formats_time() {

@@ -8,6 +8,7 @@ mod images;
 mod look;
 mod lumen;
 mod playback;
+mod prefer;
 mod update;
 mod zoom;
 

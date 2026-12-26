@@ -61,12 +61,17 @@ const FORMAT_INT64: c_int = 4;
 const FORMAT_DOUBLE: c_int = 5;
 
 const EVENT_NONE: c_int = 0;
+const EVENT_LOG_MESSAGE: c_int = 2;
 const EVENT_COMMAND_REPLY: c_int = 5;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_FILE_LOADED: c_int = 8;
 const EVENT_PROPERTY_CHANGE: c_int = 22;
 
 const ADD_SUBTITLES: u64 = 1;
+
+/// Tohle mpv ohlásí, když nově vybranou stopu neumí doplnit do už načtené části, třeba u videí
+/// se dvěma vrstvami obrazu (Dolby Vision). Bez zásahu by mlčela.
+const TRACK_NOT_REFRESHED: &str = "can't issue refresh seek";
 
 const END_EOF: c_int = 0;
 const END_ERROR: c_int = 4;
@@ -84,6 +89,14 @@ struct RawProperty {
     name: *const c_char,
     format: c_int,
     data: *mut c_void,
+}
+
+#[repr(C)]
+struct RawLogMessage {
+    prefix: *const c_char,
+    level: *const c_char,
+    text: *const c_char,
+    log_level: c_int,
 }
 
 #[repr(C)]
@@ -105,6 +118,7 @@ struct Api {
     free: unsafe extern "C" fn(*mut c_void),
     observe: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
     wait_event: unsafe extern "C" fn(Handle, c_double) -> *mut RawEvent,
+    request_log: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     _library: Library,
 }
@@ -142,6 +156,7 @@ impl Api {
             free: symbol!(b"mpv_free\0"),
             observe: symbol!(b"mpv_observe_property\0"),
             wait_event: symbol!(b"mpv_wait_event\0"),
+            request_log: symbol!(b"mpv_request_log_messages\0"),
             error_string: symbol!(b"mpv_error_string\0"),
             _library: library,
         })
@@ -200,6 +215,7 @@ impl Player {
             }
         }
         player.check(unsafe { (player.api.initialize)(player.handle) })?;
+        player.check(unsafe { (player.api.request_log)(player.handle, c"v".as_ptr()) })?;
         for (name, format) in [
             (c"time-pos", FORMAT_DOUBLE),
             (c"duration", FORMAT_DOUBLE),
@@ -257,6 +273,14 @@ impl Player {
             TrackKind::Subtitle => "sid",
         };
         let _ = self.set_str(name, &id.map_or("no".into(), |id| id.to_string()));
+    }
+
+    /// Zahodí načtenou část videa a načte ji znovu od stejného místa.
+    fn refresh(&self) {
+        if let Some(position) = self.get("time-pos") {
+            let _ = self.command_async(0, &["drop-buffers"]);
+            let _ = self.command_async(0, &["seek", &position, "absolute+exact"]);
+        }
     }
 
     /// Přidá titulky ze souboru nebo adresy a rovnou je zapne.
@@ -334,6 +358,13 @@ impl Player {
                 }
                 EVENT_COMMAND_REPLY if event.userdata == ADD_SUBTITLES && event.error < 0 => {
                     events.push(Event::SubtitlesFailed);
+                }
+                EVENT_LOG_MESSAGE => {
+                    let message = unsafe { &*event.data.cast::<RawLogMessage>() };
+                    let text = unsafe { CStr::from_ptr(message.text) }.to_string_lossy();
+                    if text.contains(TRACK_NOT_REFRESHED) {
+                        self.refresh();
+                    }
                 }
                 EVENT_END_FILE => {
                     let end = unsafe { &*event.data.cast::<RawEndFile>() };

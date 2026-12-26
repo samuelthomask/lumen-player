@@ -173,6 +173,9 @@ export component Card inherits Rectangle {
     in property <bool> peeks;
     // Křížek, který titul odebere z rozkoukaných.
     in property <bool> removable;
+    // Kliknutí rovnou pustí video tam, kde se skončilo.
+    in property <bool> resumes;
+    function activate() { if root.resumes { App.resume(root.tile.key); } else { App.open(root.tile.key); } }
     property <bool> on-cross;
     property <bool> lit: touch.has-hover || on-cross || focus.has-focus;
     changed lit => { if root.peeks { App.peek(root.tile, root.lit); } }
@@ -182,7 +185,7 @@ export component Card inherits Rectangle {
     opacity: birth;
     accessible-role: button;
     accessible-label: tile.name;
-    accessible-action-default => { App.open(root.tile.key); }
+    accessible-action-default => { root.activate(); }
     Rectangle {
         y: root.lit ? -6px : 0px;
         animate y { duration: Theme.enter; easing: Theme.ease-enter; }
@@ -252,11 +255,11 @@ export component Card inherits Rectangle {
     Text { x: 2px; y: parent.width * 9 / 16 + 31px; width: parent.width - 4px; text: root.tile.note; color: Theme.dim; font-size: 13px; overflow: elide; }
     focus := FocusScope {
         key-pressed(event) => {
-            if event.text == Key.Return { App.open(root.tile.key); return accept; }
+            if event.text == Key.Return { root.activate(); return accept; }
             return reject;
         }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { App.open(root.tile.key); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
     if root.removable: Rectangle {
         x: parent.width - self.width - 10px;
         y: root.lit ? 4px : 10px;
@@ -358,7 +361,7 @@ export component Shelf inherits Rectangle {
         y: 38px;
         height: parent.height - 38px;
         content-width: max(self.width, root.shelf.tiles.length * root.step - 24px + 2 * root.side);
-        for tile[i] in root.shelf.tiles: Card { x: root.side + i * root.step; y: 12px; width: root.card; height: root.card * 9 / 16 + 54px; tile: tile; order: i; peeks: true; removable: root.shelf.removable; }
+        for tile[i] in root.shelf.tiles: Card { x: root.side + i * root.step; y: 12px; width: root.card; height: root.card * 9 / 16 + 54px; tile: tile; order: i; peeks: true; removable: root.shelf.removable; resumes: root.shelf.removable; }
     }
 }
 

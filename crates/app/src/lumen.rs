@@ -227,6 +227,7 @@ impl Lumen {
         *self.tmdb.borrow_mut() = key.map(|key| tmdb(&key, self.czech.get()));
         self.logos.borrow_mut().clear();
         self.show_filters();
+        self.show_languages();
         self.reload_catalogs();
     }
 
@@ -249,6 +250,11 @@ impl Lumen {
         on!(on_go, |lumen, page| lumen.go(page));
         on!(on_back, |lumen| lumen.back());
         on!(on_open, |lumen, key| lumen.open(&key));
+        on!(on_resume, |lumen, key| lumen.resume(&key));
+        on!(on_set_audio_language, |lumen, id| lumen
+            .set_language("audio_language", &id));
+        on!(on_set_subtitle_language, |lumen, id| lumen
+            .set_language("subtitle_language", &id));
         on!(on_stop_watching, |lumen, key| lumen.stop_watching(&key));
         on!(on_peek, |lumen, tile, on| lumen.peek(tile, on));
         on!(on_show_hero, |lumen, index| lumen.show_hero(index));

@@ -34,6 +34,8 @@ pub struct Detail {
     watched: HashSet<String>,
     /// Díl, u kterého se posledně skončilo.
     resume: String,
+    /// Hned po výběru filmu nebo dílu se pustí stejný zdroj jako posledně.
+    continuing: bool,
     /// Číslo přehrávání, které čeká na zdroj dalšího dílu, a co hrálo předtím.
     autoplay: Option<(u64, Release)>,
 }
@@ -98,20 +100,22 @@ fn first_upcoming(parts: &[Part], today: &str) -> Option<Upcoming> {
         })
 }
 
-/// Zdroj pro další díl: stejné vydání, jinak stejný doplněk a kvalita, jinak první v pořadí.
-/// Dokud se hledá, bere se jen stejné vydání.
+/// Zdroj jako posledně: tentýž, jinak stejné vydání, stejný doplněk a kvalita, nebo první v pořadí.
+/// Dokud se hledá, bere se jen tentýž nebo stejné vydání.
 fn pick(streams: &[(String, Stream)], prefs: &Prefs, last: &Release, done: bool) -> Option<usize> {
     let texts: Vec<_> = streams.iter().map(|(_, stream)| stream.text()).collect();
     let rank = |index: &usize| {
         let (addon, stream) = &streams[*index];
         if *addon != last.addon {
-            2
-        } else if !last.group.is_empty() && stream.group() == last.group {
+            3
+        } else if texts[*index] == last.text {
             0
-        } else if lumen_prefs::detect_quality(&texts[*index]) == last.quality {
+        } else if !last.group.is_empty() && stream.group() == last.group {
             1
-        } else {
+        } else if lumen_prefs::detect_quality(&texts[*index]) == last.quality {
             2
+        } else {
+            3
         }
     };
     lumen_prefs::apply(&texts, prefs)
@@ -119,7 +123,7 @@ fn pick(streams: &[(String, Stream)], prefs: &Prefs, last: &Release, done: bool)
         .into_iter()
         .filter(|index| matches!(streams[*index].1.source(), Source::Direct { .. }))
         .min_by_key(rank)
-        .filter(|index| done || rank(index) == 0)
+        .filter(|index| done || rank(index) <= 1)
 }
 
 impl Detail {
@@ -150,6 +154,12 @@ enum Found {
 }
 
 impl Lumen {
+    /// Z řady Pokračovat ve sledování se rovnou hraje dál.
+    pub fn resume(self: &Rc<Self>, key: &str) {
+        self.open(key);
+        self.detail.borrow_mut().continuing = true;
+    }
+
     pub fn open(self: &Rc<Self>, key: &str) {
         let Some(entry) = self.entries.borrow().get(key).cloned() else {
             return;
@@ -666,8 +676,9 @@ impl Lumen {
             let Some((turn, last)) = &detail.autoplay else {
                 return;
             };
-            // Uživatel mezitím přehrávač zavřel.
-            if *turn != self.playback.borrow().turn {
+            // Uživatel mezitím přehrávač zavřel nebo odešel jinam.
+            let here = self.app(|app| matches!(app.get_page(), Page::Detail | Page::Player));
+            if !here || *turn != self.playback.borrow().turn {
                 detail.autoplay = None;
                 return;
             }
@@ -681,11 +692,13 @@ impl Lumen {
         if let Some(index) = found {
             self.play_source(index as i32);
         } else if done {
-            self.leave_player();
+            if self.app(|app| app.get_page()) == Page::Player {
+                self.leave_player();
+            }
             self.toast(
                 self.t(
-                    "Pro další díl se nenašel zdroj, který jde přehrát.",
-                    "No playable source was found for the next episode.",
+                    "Nenašel se zdroj, který jde přehrát.",
+                    "No playable source was found.",
                 ),
                 true,
             );
@@ -810,6 +823,20 @@ impl Lumen {
                 lumen.try_autoplay();
             });
         }
+        if std::mem::take(&mut self.detail.borrow_mut().continuing) {
+            let title = self.detail.borrow().entry.title.clone();
+            if let Some(last) = self.last_release(&title) {
+                self.toast(
+                    self.t(
+                        "Pouštím, kde se skončilo…",
+                        "Picking up where you left off…",
+                    ),
+                    false,
+                );
+                let turn = self.playback.borrow().turn;
+                self.autoplay(turn, last);
+            }
+        }
     }
 
     fn show_sources(&self) {
@@ -924,11 +951,17 @@ impl Lumen {
                     title: detail.entry.title.clone(),
                     video: detail.video.clone(),
                     label: detail.label.clone(),
-                    subtitles: stream.subtitles.clone(),
+                    subtitles: stream
+                        .subtitles
+                        .iter()
+                        .map(|subtitle| (addon.clone(), subtitle.clone()))
+                        .collect(),
                     release: Release {
                         addon: addon.clone(),
                         group: stream.group().to_owned(),
                         quality: lumen_prefs::detect_quality(&stream.text()),
+                        text: stream.text(),
+                        ..Default::default()
                     },
                 }),
                 other => Err(other),
@@ -1007,10 +1040,17 @@ mod tests {
             addon: "A".into(),
             group: group.into(),
             quality: Some(1080),
+            ..Default::default()
         };
         assert_eq!(pick(&streams, &prefs, &last("x"), false), Some(2));
         assert_eq!(pick(&streams, &prefs, &last(""), false), None);
         assert_eq!(pick(&streams, &prefs, &last(""), true), Some(1));
+        // Stejný zdroj jako posledně má přednost i před stejným vydáním.
+        let same = Release {
+            text: streams[1].1.text(),
+            ..last("x")
+        };
+        assert_eq!(pick(&streams, &prefs, &same, false), Some(1));
         streams.truncate(1);
         assert_eq!(pick(&streams, &prefs, &last("x"), true), Some(0));
         assert_eq!(pick(&[], &prefs, &last("x"), true), None);

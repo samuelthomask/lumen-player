@@ -82,6 +82,8 @@ export global App {
     in property <string> next-name;
     in property <image> next-image;
     in property <bool> next-loaded;
+    in property <[Choice]> audio-languages;
+    in property <[Choice]> subtitle-languages;
     in property <bool> discord;
     in property <bool> fullscreen;
     in property <bool> maximized;
@@ -95,6 +97,9 @@ export global App {
     callback go(Page);
     callback back();
     callback open(string);
+    callback resume(string);
+    callback set-audio-language(string);
+    callback set-subtitle-language(string);
     callback stop-watching(string);
     callback peek(Tile, bool);
     callback show-hero(int);

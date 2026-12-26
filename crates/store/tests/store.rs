@@ -140,3 +140,12 @@ fn started_series_stay_until_removed() {
     store.remove_started("movie", "tt1").unwrap();
     assert_eq!(store.started().unwrap(), [film("tt2")]);
 }
+
+#[test]
+fn remembers_the_last_source() {
+    let store = Store::in_memory().unwrap();
+    assert_eq!(store.source("movie", "tt1").unwrap(), None);
+    store.save_source("movie", "tt1", "a").unwrap();
+    store.save_source("movie", "tt1", "b").unwrap();
+    assert_eq!(store.source("movie", "tt1").unwrap().as_deref(), Some("b"));
+}

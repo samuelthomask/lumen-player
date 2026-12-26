@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS watched (
 CREATE TABLE IF NOT EXISTS started (
     kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, poster TEXT NOT NULL, background TEXT NOT NULL,
     changed INTEGER NOT NULL, PRIMARY KEY (kind, id));
+CREATE TABLE IF NOT EXISTS sources (
+    kind TEXT NOT NULL, id TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY (kind, id));
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value BLOB NOT NULL);
 INSERT OR IGNORE INTO started
     SELECT kind, id, name, poster, background, changed FROM progress WHERE kind = 'series';
@@ -301,6 +303,23 @@ impl Store {
             .prepare("SELECT video FROM watched WHERE kind = ? AND id = ?")?
             .query_map([kind, id], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Z čeho a s jakým zvukem a titulky se titul naposledy pouštěl, jako JSON.
+    pub fn source(&self, kind: &str, id: &str) -> Result<Option<String>> {
+        let sql = "SELECT source FROM sources WHERE kind = ? AND id = ?";
+        Ok(self
+            .db
+            .query_row(sql, [kind, id], |row| row.get(0))
+            .optional()?)
+    }
+
+    pub fn save_source(&self, kind: &str, id: &str, source: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO sources VALUES (?, ?, ?)",
+            [kind, id, source],
+        )?;
+        Ok(())
     }
 
     /// Dnešní datum jako `2026-12-31`, stejně ho píše i TMDB.

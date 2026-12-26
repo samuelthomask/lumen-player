@@ -348,6 +348,10 @@ export component SettingsPage inherits Scroll {
         }
     }
     HorizontalLayout { alignment: start; Pill { text: T.t("Vrátit výchozí vzhled", "Reset appearance"); clicked => { App.reset-look(); } } }
+    Label { text: T.t("JAZYK ZVUKU", "AUDIO LANGUAGE"); }
+    Chips { items: App.audio-languages; chosen(id) => { App.set-audio-language(id); } }
+    Label { text: T.t("JAZYK TITULKŮ", "SUBTITLE LANGUAGE"); }
+    Chips { items: App.subtitle-languages; chosen(id) => { App.set-subtitle-language(id); } }
     Label { text: T.t("O APLIKACI", "ABOUT"); }
     HorizontalLayout {
         spacing: 14px;

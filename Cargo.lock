@@ -2714,7 +2714,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "lumen"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "image",
  "lumen-addons",
@@ -2737,7 +2737,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-addons"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "percent-encoding",
  "reqwest",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-catalog"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -2761,7 +2761,7 @@ dependencies = [
 
 [[package]]
 name = "lumen-player"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "libloading",
  "raw-window-handle",
@@ -2773,14 +2773,14 @@ dependencies = [
 
 [[package]]
 name = "lumen-prefs"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "lumen-store"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rusqlite",
  "thiserror 2.0.24",
