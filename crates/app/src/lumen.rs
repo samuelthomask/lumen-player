@@ -228,6 +228,7 @@ impl Lumen {
         self.logos.borrow_mut().clear();
         self.show_filters();
         self.show_languages();
+        self.show_subtitle_look();
         self.reload_catalogs();
     }
 
@@ -255,6 +256,10 @@ impl Lumen {
             .set_language("audio_language", &id));
         on!(on_set_subtitle_language, |lumen, id| lumen
             .set_language("subtitle_language", &id));
+        on!(on_set_subtitle_color, |lumen, id| lumen
+            .set_subtitle_look("subtitle_color", &id));
+        on!(on_set_subtitle_light, |lumen, id| lumen
+            .set_subtitle_look("subtitle_light", &id));
         on!(on_stop_watching, |lumen, key| lumen.stop_watching(&key));
         on!(on_peek, |lumen, tile, on| lumen.peek(tile, on));
         on!(on_show_hero, |lumen, index| lumen.show_hero(index));

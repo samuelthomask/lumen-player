@@ -1,6 +1,6 @@
 import { Theme, Icons, T } from "theme.slint";
 import { App, Choice, Page } from "types.slint";
-import { Icon, RoundButton, Panel, Label, Pill, Spinner, HudSettings } from "widgets.slint";
+import { Icon, RoundButton, Panel, Label, Pill, Spinner, HudSettings, Chips } from "widgets.slint";
 
 // Nabídka, která vyroste z tlačítka vpravo dole.
 component Popup inherits Panel {
@@ -20,9 +20,11 @@ component Menu inherits Popup {
     in property <[Choice]> items;
     in property <string> extra;
     callback chosen(string);
+    // Výška toho, co se vloží pod seznam.
+    in property <length> more;
     callback extra-clicked;
     width: 340px;
-    height: min(420px, 60px + items.length * 42px + (extra == "" ? 0px : 56px));
+    height: min(420px, 60px + items.length * 42px + (extra == "" ? 0px : 56px)) + more;
     VerticalLayout {
         padding: 18px;
         spacing: 10px;
@@ -40,6 +42,7 @@ component Menu inherits Popup {
             }
         }
         if root.extra != "": Pill { text: root.extra; shape: Icons.folder; clicked => { root.extra-clicked(); } }
+        @children
     }
 }
 
@@ -293,8 +296,18 @@ export component PlayerPage inherits Rectangle {
         title: T.t("TITULKY", "SUBTITLES");
         items: App.subtitle-tracks;
         extra: T.t("Ze souboru", "From a file");
+        more: 148px;
+        width: 440px;
         chosen(id) => { App.choose-subtitles(id); root.menu = 0; keys.focus(); }
         extra-clicked => { App.subtitles-from-file(); root.menu = 0; keys.focus(); }
+        VerticalLayout {
+            height: 138px;
+            spacing: 10px;
+            Label { text: T.t("BARVA", "COLOR"); }
+            Chips { items: App.subtitle-colors; chosen(id) => { App.set-subtitle-color(id); } }
+            Label { text: T.t("JAS", "BRIGHTNESS"); }
+            Chips { items: App.subtitle-lights; chosen(id) => { App.set-subtitle-light(id); } }
+        }
     }
     Popup {
         x: parent.width - self.width - 24px;

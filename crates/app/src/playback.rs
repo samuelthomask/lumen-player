@@ -335,6 +335,7 @@ impl Lumen {
         let player = playback.player.as_ref().ok_or("")?;
         let volume = self.app(|app| app.get_volume());
         let _ = player.set_f64("volume", f64::from(volume));
+        let _ = player.set_str("sub-color", &self.subtitle_color());
         self.choose_tracks(player, &request.release);
         player
             .load(&Media {
@@ -664,7 +665,7 @@ impl Lumen {
 
     // ---------- Ovládání ----------
 
-    fn with_player(&self, f: impl FnOnce(&Player)) {
+    pub fn with_player(&self, f: impl FnOnce(&Player)) {
         if let Some(player) = &self.playback.borrow().player {
             f(player);
         }
