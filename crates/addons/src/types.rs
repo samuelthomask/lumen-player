@@ -187,6 +187,9 @@ pub struct Video {
     pub episode: u32,
     #[serde(default, deserialize_with = "text")]
     pub thumbnail: String,
+    /// Kdy díl vyjde nebo vyšel, začíná datem jako `2026-12-31`.
+    #[serde(default, deserialize_with = "text")]
+    pub released: String,
     #[serde(default, alias = "description", deserialize_with = "text")]
     pub overview: String,
 }
@@ -213,6 +216,8 @@ pub struct Stream {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct StreamHints {
+    #[serde(deserialize_with = "text")]
+    binge_group: String,
     #[serde(deserialize_with = "or_default")]
     proxy_headers: ProxyHeaders,
 }
@@ -256,6 +261,11 @@ impl Stream {
         } else {
             Source::Unsupported
         }
+    }
+
+    /// Stejná skupina = stejné vydání i u dalšího dílu.
+    pub fn group(&self) -> &str {
+        &self.behavior_hints.binge_group
     }
 
     /// Popis zdroje; starší addony ho mají v `title`.

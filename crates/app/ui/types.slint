@@ -3,7 +3,7 @@ export enum Page { home, discover, search, library, addons, settings, detail, pl
 export struct Tile { key: string, name: string, note: string, image: image, loaded: bool, logo: image, has-logo: bool, progress: float }
 export struct Row { title: string, tiles: [Tile], removable: bool }
 export struct Choice { id: string, name: string, on: bool }
-export struct Episode { id: string, title: string, overview: string, current: bool }
+export struct Episode { id: string, title: string, overview: string, current: bool, watched: bool, airs: string }
 export struct SourceRow { index: int, name: string, details: string, addon: string, quality: string, playable: bool, browser: bool }
 export struct AddonRow { id: int, name: string, version: string, description: string, enabled: bool, configurable: bool }
 export struct Hero { key: string, kind: string, name: string, logo: image, has-logo: bool, facts: string, overview: string, image: image, loaded: bool, tint: color, tinted: bool }
@@ -39,6 +39,8 @@ export global App {
     in property <[Tile]> results;
     in property <bool> searching;
     in property <[Tile]> library;
+    // Seriály, které uživatel začal a nedokoukal.
+    in property <[Tile]> started;
 
     in property <Hero> title;
     in property <image> logo;
@@ -48,6 +50,10 @@ export global App {
     in property <string> directors-text;
     in property <bool> in-library;
     in property <bool> title-loading;
+    in property <bool> title-watched;
+    in property <bool> season-watched;
+    // Kdy vyjde nejbližší díl, prázdné = neví se.
+    in property <string> upcoming;
     in property <[Choice]> seasons;
     in property <[Episode]> episodes;
     in property <[SourceRow]> sources;
@@ -71,6 +77,12 @@ export global App {
     in property <bool> muted;
     in property <[Choice]> audio-tracks;
     in property <[Choice]> subtitle-tracks;
+    // Nabídka dalšího dílu ke konci přehrávání.
+    in property <bool> next-on;
+    in property <string> next-name;
+    in property <image> next-image;
+    in property <bool> next-loaded;
+    in property <bool> discord;
     in property <bool> fullscreen;
     in property <bool> maximized;
     in property <string> version;
@@ -95,6 +107,11 @@ export global App {
     callback toggle-library();
     callback choose-season(string);
     callback choose-episode(string);
+    callback toggle-watched(string);
+    callback toggle-season-watched();
+    callback play-next();
+    callback hide-next();
+    callback set-discord(bool);
     callback toggle-filter(string);
     callback play(int);
     callback open-file();

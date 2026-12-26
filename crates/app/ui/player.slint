@@ -246,6 +246,38 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
+    // Nabídka dalšího dílu. Je vidět, i když je ovládání schované.
+    if App.next-on && root.menu == 0: Panel {
+        x: parent.width - self.width - 24px;
+        y: parent.height - self.height - 24px - root.hud * 108px;
+        width: 420px;
+        height: 122px;
+        background: #14151df0;
+        border-color: #ffffff1f;
+        property <float> birth: 0;
+        animate birth { duration: Theme.enter; easing: Theme.ease-enter; }
+        init => { self.birth = 1; }
+        opacity: self.birth;
+        accessible-role: button;
+        accessible-label: T.t("Další díl", "Next episode") + ": " + App.next-name;
+        accessible-action-default => { App.play-next(); keys.focus(); }
+        Rectangle {
+            x: 16px;
+            y: 16px;
+            width: 160px;
+            height: 90px;
+            border-radius: 14px;
+            clip: true;
+            background: #ffffff14;
+            if App.next-loaded: Image { source: App.next-image; image-fit: cover; width: 100%; height: 100%; }
+            Icon { shape: Icons.play; fill: white; width: 30px; height: 30px; }
+        }
+        Text { x: 192px; y: 18px; text: T.t("DALŠÍ DÍL", "NEXT EPISODE"); color: #ffffffb0; font-size: 12px; font-weight: 600; letter-spacing: 0.6px; }
+        Text { x: 192px; y: 38px; width: parent.width - 208px; height: 66px; text: App.next-name; color: white; font-size: 15px; font-weight: 600; wrap: word-wrap; overflow: elide; }
+        TouchArea { mouse-cursor: pointer; clicked => { App.play-next(); keys.focus(); } }
+        RoundButton { x: parent.width - self.width - 8px; y: 8px; size: 30px; bare: true; shape: Icons.close; label: T.t("Skrýt", "Hide"); clicked => { App.hide-next(); keys.focus(); } }
+    }
+
     Menu {
         x: parent.width - self.width - 24px;
         y: parent.height - self.height - 132px;

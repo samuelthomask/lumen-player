@@ -99,3 +99,45 @@ async fn a_bad_key_is_named() {
         Error::Key
     );
 }
+
+#[tokio::test]
+async fn knows_when_the_next_episode_airs() {
+    let tmdb = serve(|path| {
+        (200, if path.contains("/season/") {
+            r#"{"episodes":[{"episode_number":1,"name":"A","air_date":"2026-12-25"},{"episode_number":2,"name":"B","air_date":null}]}"#
+        } else {
+            r#"{"id":5,"name":"S","next_episode_to_air":{"season_number":1,"episode_number":2,"air_date":"2027-01-01"}}"#
+        })
+    })
+    .await;
+    let upcoming = tmdb
+        .details(Kind::Series, 5)
+        .await
+        .unwrap()
+        .upcoming
+        .unwrap();
+    assert_eq!(
+        (upcoming.season, upcoming.number, upcoming.date.as_str()),
+        (1, 2, "2027-01-01")
+    );
+    let episodes = tmdb.season(5, 1).await.unwrap();
+    assert_eq!(episodes[0].date, "2026-12-25");
+    assert_eq!(episodes[1].date, "");
+}
+
+#[tokio::test]
+async fn catalog_has_no_talk_shows() {
+    let tmdb = serve(|path| {
+        (200, if path.starts_with("/genre/") {
+            r#"{"genres":[{"id":35,"name":"Komedie"},{"id":10767,"name":"Talk"},{"id":10763,"name":"News"}]}"#
+        } else {
+            r#"{"results":[{"id":1,"name":"A","genre_ids":[35]},{"id":2,"name":"B","genre_ids":[35,10767]},{"id":3,"name":"C","genre_ids":[10763]}]}"#
+        })
+    })
+    .await;
+    for list in [List::Popular, List::Trending, List::TopRated] {
+        let found = tmdb.list(Kind::Series, list, 1).await.unwrap();
+        assert_eq!(found.len(), 1);
+    }
+    assert_eq!(tmdb.genres(Kind::Series).await.unwrap().len(), 1);
+}

@@ -10,6 +10,8 @@ use lumen_store::{Progress, Title};
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::browse::{choice, patch};
+use crate::detail::Part;
+use crate::discord;
 use crate::lumen::Lumen;
 use crate::{Choice, Page};
 
@@ -17,6 +19,8 @@ const POLL: Duration = Duration::from_millis(100);
 const SAVE_EVERY: Duration = Duration::from_secs(10);
 /// Kratší koukání se neukládá, aby se seznam neplnil omylem spuštěnými tituly.
 const WORTH_SAVING: f64 = 30.0;
+/// Kolik sekund před koncem se nabídne další díl.
+const OFFER_NEXT: f64 = 60.0;
 
 /// Co přehrát a pod čím si pamatovat pozici. Video bez `title.id` se nepamatuje.
 #[derive(Clone, Default)]
@@ -27,6 +31,15 @@ pub struct Request {
     pub video: String,
     pub label: String,
     pub subtitles: Vec<Subtitle>,
+    pub release: Release,
+}
+
+/// Odkud zdroj je, ať se u dalšího dílu vybere stejný.
+#[derive(Clone, Default)]
+pub struct Release {
+    pub addon: String,
+    pub group: String,
+    pub quality: Option<u16>,
 }
 
 pub struct Playback {
@@ -37,7 +50,13 @@ pub struct Playback {
     #[cfg(windows)]
     hdr: lumen_player::HdrSwitch,
     current: Option<Request>,
-    turn: u64,
+    /// Díl, který se ke konci nabídne.
+    next: Option<Part>,
+    next_hidden: bool,
+    /// Do načtení nového videa ještě můžou dobíhat zprávy o předchozím.
+    loaded: bool,
+    shown: Option<discord::Shown>,
+    pub turn: u64,
     position: f64,
     duration: f64,
     saved: Instant,
@@ -56,6 +75,10 @@ impl Playback {
             #[cfg(windows)]
             hdr: lumen_player::HdrSwitch::new(hdr_marker),
             current: None,
+            next: None,
+            next_hidden: false,
+            loaded: false,
+            shown: None,
             turn: 0,
             position: 0.0,
             duration: 0.0,
@@ -86,6 +109,9 @@ impl Lumen {
         let turn = {
             let mut playback = self.playback.borrow_mut();
             playback.current = Some(request.clone());
+            playback.next = None;
+            playback.next_hidden = false;
+            playback.loaded = false;
             playback.turn += 1;
             playback.position = 0.0;
             playback.duration = 0.0;
@@ -99,6 +125,7 @@ impl Lumen {
             app.set_playing_note(request.label.as_str().into());
             app.set_playing_info("".into());
             app.set_buffering(true);
+            app.set_next_on(false);
             app.set_paused(false);
             app.set_position(0.0);
             app.set_duration(0.0);
@@ -123,6 +150,109 @@ impl Lumen {
                 }
             });
         self.load_subtitles(turn, &request);
+        self.load_next(turn, request.video);
+    }
+
+    // ---------- Další díl ----------
+
+    fn load_next(self: &Rc<Self>, turn: u64, video: String) {
+        if video.is_empty() {
+            return;
+        }
+        self.spawn(async move |lumen| {
+            let Some(next) = lumen.find_next(&video).await else {
+                return;
+            };
+            if lumen.playback.borrow().turn != turn {
+                return;
+            }
+            let (label, image) = (next.label(), next.image.clone());
+            lumen.playback.borrow_mut().next = Some(next);
+            lumen.app(|app| {
+                app.set_next_name(label.into());
+                app.set_next_loaded(false);
+            });
+            if !image.is_empty()
+                && let Some(image) = lumen.images.tile(&image).await
+                && lumen.playback.borrow().turn == turn
+            {
+                lumen.app(|app| {
+                    app.set_next_image(image);
+                    app.set_next_loaded(true);
+                });
+            }
+        });
+    }
+
+    fn offer_next(&self) {
+        let on = {
+            let playback = self.playback.borrow();
+            playback.next.is_some()
+                && !playback.next_hidden
+                && playback.duration > 0.0
+                && playback.duration - playback.position <= OFFER_NEXT
+        };
+        self.app(|app| app.set_next_on(on));
+    }
+
+    pub fn hide_next(&self) {
+        self.playback.borrow_mut().next_hidden = true;
+        self.offer_next();
+    }
+
+    /// Přejde na další díl a zůstane na celé obrazovce.
+    pub fn play_next(self: &Rc<Self>) {
+        let (current, next, turn) = {
+            let mut playback = self.playback.borrow_mut();
+            let Some(next) = playback.next.take() else {
+                return;
+            };
+            let Some(current) = playback.current.take() else {
+                return;
+            };
+            playback.timer.stop();
+            playback.turn += 1;
+            if let Some(player) = &playback.player {
+                player.stop();
+            }
+            (current, next, playback.turn)
+        };
+        self.finish(&current, Some(&next));
+        self.app(|app| {
+            app.set_next_on(false);
+            app.set_buffering(true);
+            app.set_playing_note(next.label().into());
+            app.set_position(0.0);
+            app.set_duration(0.0);
+            app.set_position_text(clock(0.0).into());
+            app.set_duration_text("".into());
+        });
+        self.load_watched();
+        self.select_part(&next);
+        self.autoplay(turn, current.release);
+    }
+
+    /// Dokoukané je zhlédnuté a v rozkoukaných ho vystřídá další díl.
+    fn finish(self: &Rc<Self>, current: &Request, next: Option<&Part>) {
+        let title = &current.title;
+        if title.id.is_empty() {
+            return;
+        }
+        let video = std::slice::from_ref(&current.video);
+        let result = self
+            .store
+            .borrow_mut()
+            .set_watched(&title.kind, &title.id, video, true);
+        self.saved(result);
+        if let Some(next) = next {
+            self.saved(self.store.borrow().save_progress(&Progress {
+                title: title.clone(),
+                video: next.id.clone(),
+                label: next.label(),
+                position: 0.0,
+                duration: 0.0,
+            }));
+        }
     }
 
     fn start_player(self: &Rc<Self>, request: &Request) -> Result<(), String> {
@@ -233,7 +363,11 @@ impl Lumen {
                 return;
             }
             match event {
-                Event::Loaded => self.app(|app| app.set_buffering(false)),
+                Event::Loaded => {
+                    self.playback.borrow_mut().loaded = true;
+                    self.app(|app| app.set_buffering(false));
+                }
+                Event::Position(_) | Event::Ended if !self.playback.borrow().loaded => {}
                 Event::Buffering(on) => self.app(|app| app.set_buffering(on)),
                 Event::Paused(on) => {
                     self.app(|app| app.set_paused(on));
@@ -272,18 +406,20 @@ impl Lumen {
                     );
                 }
                 Event::Ended => {
-                    let title = self
-                        .playback
-                        .borrow()
-                        .current
-                        .as_ref()
-                        .map(|current| current.title.clone());
-                    // Dohrané video už mezi rozkoukané nepatří.
-                    self.playback.borrow_mut().position = 0.0;
+                    let (current, next) = {
+                        let mut playback = self.playback.borrow_mut();
+                        // Dohrané video už mezi rozkoukané nepatří.
+                        playback.position = 0.0;
+                        (playback.current.clone(), playback.next.take())
+                    };
                     self.leave_player();
-                    if let Some(title) = title {
-                        self.saved(self.store.borrow().clear_progress(&title.kind, &title.id));
+                    if let Some(current) = current {
+                        self.finish(&current, next.as_ref());
                         self.refresh_library();
+                        self.load_watched();
+                    }
+                    if let Some(next) = next {
+                        self.select_part(&next);
                     }
                 }
                 Event::Failed(reason) => {
@@ -298,6 +434,8 @@ impl Lumen {
                 }
             }
         }
+        self.offer_next();
+        self.update_discord();
         if self.app(|app| !app.get_playing_info().is_empty()) {
             self.show_info();
         }
@@ -324,7 +462,62 @@ impl Lumen {
                 duration: playback.duration,
             }
         };
-        self.saved(self.store.borrow().save_progress(&progress));
+        if progress.title.kind == "series" {
+            self.saved(self.store.borrow().add_started(&progress.title));
+        }
+        let result = self.store.borrow().save_progress(&progress);
+        if self.saved(result) == Some(true) {
+            let (current, next) = {
+                let playback = self.playback.borrow();
+                (playback.current.clone(), playback.next.clone())
+            };
+            if let Some(current) = current {
+                self.finish(&current, next.as_ref());
+            }
+        }
+    }
+
+    // ---------- Discord ----------
+
+    pub fn set_discord(self: &Rc<Self>, on: bool) {
+        self.saved(
+            self.store
+                .borrow()
+                .set_setting("discord", if on { "1" } else { "0" }),
+        );
+        self.app(|app| app.set_discord(on));
+        self.clear_discord();
+    }
+
+    fn clear_discord(&self) {
+        self.playback.borrow_mut().shown = None;
+        self.discord.send_replace(None);
+    }
+
+    /// Pošle Discordu, co se hraje, ale jen když se něco opravdu změnilo.
+    fn update_discord(&self) {
+        let (on, paused) = self.app(|app| (app.get_discord(), app.get_paused()));
+        let mut playback = self.playback.borrow_mut();
+        let playback = &mut *playback;
+        let Some(current) = &playback.current else {
+            return;
+        };
+        // Názvy vlastních souborů nikomu nic říkat nemají.
+        if !on || !playback.loaded || current.title.id.is_empty() {
+            return;
+        }
+        let shown = discord::Shown::new(
+            playback.turn,
+            paused,
+            playback.position,
+            playback.duration,
+        );
+        if playback.shown.as_ref().is_some_and(|last| last.same(&shown)) {
+            return;
+        }
+        let activity = discord::activity(&current.title, &current.label, &shown);
+        playback.shown = Some(shown);
+        self.discord.send_replace(Some(activity));
     }
 
     /// Zastaví video, uloží pozici a vrátí obrazovku do původního stavu.
@@ -334,6 +527,7 @@ impl Lumen {
             let mut playback = self.playback.borrow_mut();
             playback.timer.stop();
             playback.current = None;
+            playback.next = None;
             playback.turn += 1;
             playback.hdr_video = false;
             if let Some(player) = &playback.player {
@@ -348,6 +542,8 @@ impl Lumen {
                 lumen_player::keep_display_on(false);
             }
         }
+        self.clear_discord();
+        self.app(|app| app.set_next_on(false));
         if self.app(|app| app.get_fullscreen()) {
             self.toggle_fullscreen();
         }
@@ -356,6 +552,7 @@ impl Lumen {
     pub fn leave_player(self: &Rc<Self>) {
         self.stop_playing();
         self.back();
+        self.load_watched();
     }
 
     // ---------- Ovládání ----------

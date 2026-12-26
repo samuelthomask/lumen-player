@@ -96,3 +96,47 @@ fn remembers_where_you_stopped() {
     store.save_progress(&progress).unwrap();
     assert!(store.in_progress().unwrap().is_empty());
 }
+
+#[test]
+fn watched_episodes_can_be_marked_and_unmarked() {
+    let mut store = Store::in_memory().unwrap();
+    let progress = Progress {
+        title: film("tt1"),
+        video: "tt1:1:2".into(),
+        position: 60.0,
+        duration: 100.0,
+        ..Default::default()
+    };
+    assert!(!store.save_progress(&progress).unwrap());
+    let videos = ["tt1:1:1".to_owned(), "tt1:1:2".to_owned()];
+    store.set_watched("movie", "tt1", &videos, true).unwrap();
+    store.set_watched("movie", "tt1", &videos, true).unwrap();
+    assert_eq!(store.watched("movie", "tt1").unwrap().len(), 2);
+    assert!(store.watched("movie", "tt2").unwrap().is_empty());
+    assert!(store.in_progress().unwrap().is_empty());
+
+    store
+        .set_watched("movie", "tt1", &videos[..1], false)
+        .unwrap();
+    let left = store.watched("movie", "tt1").unwrap();
+    assert!(left.len() == 1 && left.contains("tt1:1:2"));
+
+    let finished = Progress {
+        position: 96.0,
+        ..progress
+    };
+    assert!(store.save_progress(&finished).unwrap());
+    assert_eq!(store.today().unwrap().len(), 10);
+}
+
+#[test]
+fn started_series_stay_until_removed() {
+    let store = Store::in_memory().unwrap();
+    store.add_started(&film("tt1")).unwrap();
+    store.add_started(&film("tt2")).unwrap();
+    store.add_started(&film("tt1")).unwrap();
+    let ids: Vec<_> = store.started().unwrap();
+    assert_eq!(ids, [film("tt1"), film("tt2")]);
+    store.remove_started("movie", "tt1").unwrap();
+    assert_eq!(store.started().unwrap(), [film("tt2")]);
+}

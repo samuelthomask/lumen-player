@@ -76,6 +76,15 @@ pub struct Details {
     pub cast: Vec<String>,
     pub directors: Vec<String>,
     pub seasons: Vec<u64>,
+    pub upcoming: Option<Upcoming>,
+}
+
+/// Nejbližší díl, který teprve vyjde.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Upcoming {
+    pub season: u64,
+    pub number: u64,
+    pub date: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -84,6 +93,8 @@ pub struct Episode {
     pub name: String,
     pub overview: String,
     pub image: String,
+    /// Den vydání jako `2026-12-31`, prázdný = TMDB ho nezná.
+    pub date: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +102,9 @@ pub struct Genre {
     pub id: u64,
     pub name: String,
 }
+
+/// Zpravodajství a talk show, v katalogu nejsou. Hledání je najde.
+const TALK: [u64; 2] = [10763, 10767];
 
 /// Klíč se nedá vypsat, proto tu není `Debug`.
 #[derive(Clone)]
@@ -121,6 +135,10 @@ impl Tmdb {
 
     pub async fn list(&self, kind: Kind, list: List, page: u32) -> Result<Vec<Item>, Error> {
         let kind_path = kind.path();
+        // Totéž pořadí jako `popular`, ale bez vynechaných žánrů, takže stránka zůstane plná.
+        if (kind, list) == (Kind::Series, List::Popular) {
+            return self.discover(kind, &[], page).await;
+        }
         let path = match list {
             List::Trending => format!("/trending/{kind_path}/week"),
             List::Popular => format!("/{kind_path}/popular"),
@@ -131,15 +149,20 @@ impl Tmdb {
     }
 
     pub async fn genre(&self, kind: Kind, genre: u64, page: u32) -> Result<Vec<Item>, Error> {
+        self.discover(kind, &[("with_genres", &genre.to_string())], page)
+            .await
+    }
+
+    async fn discover(
+        &self,
+        kind: Kind,
+        query: &[(&str, &str)],
+        page: u32,
+    ) -> Result<Vec<Item>, Error> {
+        let (page, skipped) = (page.to_string(), TALK.map(|genre| genre.to_string()).join("|"));
+        let mut query = query.to_vec();
+        query.extend([("page", page.as_str()), ("without_genres", &skipped)]);
         let path = format!("/discover/{}", kind.path());
-        let query = [
-            ("with_genres", genre.to_string()),
-            ("page", page.to_string()),
-        ];
-        let query: Vec<_> = query
-            .iter()
-            .map(|(name, value)| (*name, value.as_str()))
-            .collect();
         Ok(familiar(&self.get(&path, &query).await?, kind))
     }
 
@@ -154,6 +177,7 @@ impl Tmdb {
                     name: text(&genre["name"]),
                 })
             })
+            .filter(|genre| !TALK.contains(&genre.id))
             .collect())
     }
 
@@ -225,6 +249,7 @@ impl Tmdb {
                 .filter(|season| season["episode_count"].as_u64() != Some(0))
                 .filter_map(|season| season["season_number"].as_u64())
                 .collect(),
+            upcoming: upcoming(&reply["next_episode_to_air"]),
         })
     }
 
@@ -248,6 +273,7 @@ impl Tmdb {
                     name: text(&episode["name"]),
                     overview: text(&episode["overview"]),
                     image: image(&episode["still_path"], "w300"),
+                    date: text(&episode["air_date"]),
                 })
             })
             .collect())
@@ -301,6 +327,14 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
+fn upcoming(episode: &Value) -> Option<Upcoming> {
+    Some(Upcoming {
+        season: episode["season_number"].as_u64()?,
+        number: episode["episode_number"].as_u64()?,
+        date: episode["air_date"].as_str()?.to_owned(),
+    })
+}
+
 fn image(path: &Value, size: &str) -> String {
     path.as_str()
         .map(|path| format!("https://image.tmdb.org/t/p/{size}{path}"))
@@ -319,6 +353,9 @@ fn english(reply: &Value, key: &str) -> String {
 fn familiar(reply: &Value, kind: Kind) -> Vec<Item> {
     const KNOWN: u64 = 500;
     list(&reply["results"])
+        .filter(|entry| {
+            !list(&entry["genre_ids"]).any(|genre| genre.as_u64().is_some_and(|id| TALK.contains(&id)))
+        })
         .filter(|entry| {
             entry["original_language"]
                 .as_str()

@@ -51,6 +51,7 @@ pub struct Lumen {
     toast: Timer,
     pub resize: Timer,
     pub update: RefCell<Option<crate::update::Update>>,
+    pub discord: tokio::sync::watch::Sender<Option<serde_json::Value>>,
 }
 
 impl Lumen {
@@ -60,6 +61,8 @@ impl Lumen {
         let store = Store::open(&folder.join("lumen.db"))?;
         let czech = store.setting("language")?.as_deref() != Some("en");
         let detail = Detail::new(&store);
+        let (discord, wanted) = tokio::sync::watch::channel(None);
+        runtime.spawn(crate::discord::run(wanted));
         Ok(Rc::new(Self {
             ui: ui.as_weak(),
             images: Rc::new(Images::new(runtime.clone())),
@@ -79,11 +82,14 @@ impl Lumen {
             toast: Timer::default(),
             resize: Timer::default(),
             update: RefCell::default(),
+            discord,
         }))
     }
 
     pub fn start(self: &Rc<Self>) {
         self.load_look();
+        let discord = self.saved(self.store.borrow().setting("discord")).flatten();
+        self.app(|app| app.set_discord(discord.as_deref() == Some("1")));
         self.resize_now();
         self.load_addons();
         self.apply_language();
@@ -254,6 +260,12 @@ impl Lumen {
         on!(on_more, |lumen| lumen.load_found(true));
         on!(on_toggle_library, |lumen| lumen.toggle_library());
         on!(on_choose_season, |lumen, id| lumen.choose_season(&id));
+        on!(on_toggle_watched, |lumen, id| lumen.toggle_watched(&id));
+        on!(on_toggle_season_watched, |lumen| lumen
+            .toggle_season_watched());
+        on!(on_play_next, |lumen| lumen.play_next());
+        on!(on_hide_next, |lumen| lumen.hide_next());
+        on!(on_set_discord, |lumen, on| lumen.set_discord(on));
         on!(on_choose_episode, |lumen, id| lumen.choose_episode(&id));
         on!(on_toggle_filter, |lumen, id| lumen.toggle_filter(&id));
         on!(on_play, |lumen, index| lumen.play_source(index));

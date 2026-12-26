@@ -188,6 +188,9 @@ export component LibraryPage inherits Scroll {
         Rectangle { }
         Pill { text: T.t("Přehrát soubor", "Play a file"); shape: Icons.folder; clicked => { App.open-file(); } }
     }
+    if App.started.length > 0: Text { text: T.t("Rozkoukané", "In progress"); color: Theme.text; font-size: 22px; font-weight: 600; }
+    if App.started.length > 0: Grid { tiles: App.started; removable: true; }
+    if App.started.length > 0: Text { text: T.t("Uložené", "Saved"); color: Theme.text; font-size: 22px; font-weight: 600; }
     Grid { tiles: App.library; }
     if App.library.length == 0: Body { text: T.t("Knihovna je prázdná. Titul přidáš na jeho stránce tlačítkem Do knihovny.", "Your library is empty. Add a title with the Library button on its page."); }
 }
@@ -329,6 +332,11 @@ export component SettingsPage inherits Scroll {
                 Stepper { name: "size"; label: T.t("Velikost rozhraní", "Interface size"); value: App.look.size; shown: App.look.size + " %"; step: 10; least: 60; most: 160; }
                 Switch { name: "ambient"; text: T.t("Nádech podle filmu", "Tint from the movie"); on: App.look.ambient; }
                 Switch { name: "motion"; text: T.t("Animace", "Animations"); on: App.look.motion; }
+                HorizontalLayout {
+                    height: 40px;
+                    Text { text: T.t("Aktivita v Discordu", "Discord activity"); color: Theme.text; font-size: 15px; vertical-alignment: center; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; Toggle { on: App.discord; label: T.t("Aktivita v Discordu", "Discord activity"); toggled(on) => { App.set-discord(on); } } }
+                }
             }
             VerticalLayout {
                 horizontal-stretch: 1;
@@ -385,12 +393,20 @@ export component DetailPage inherits FocusScope {
                     // Loga bývají bílá, na světlém pozadí by nebyla vidět.
                     if !App.has-logo || Theme.light: Text { text: App.title.name; color: Theme.text; font-size: App.title.name.character-count > 24 ? 42px : 56px; font-weight: 600; letter-spacing: -1.2px; wrap: word-wrap; }
                     Text { text: App.title.facts; color: Theme.text; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+                    if App.upcoming != "": Text { text: App.upcoming; color: Theme.accent; font-size: 15px; font-weight: 600; wrap: word-wrap; }
                     HorizontalLayout {
                         alignment: start;
+                        spacing: 10px;
                         Pill {
                             text: App.in-library ? T.t("V knihovně", "In library") : T.t("Do knihovny", "Add to library");
                             shape: App.in-library ? Icons.check : Icons.plus;
                             clicked => { App.toggle-library(); }
+                        }
+                        // Seriál se označuje po dílech a sezónách.
+                        if App.seasons.length == 0 && !App.title-loading: Pill {
+                            text: App.title-watched ? T.t("Zhlédnuto", "Watched") : T.t("Označit jako zhlédnuté", "Mark as watched");
+                            shape: App.title-watched ? Icons.check : Icons.plus;
+                            clicked => { App.toggle-watched(""); }
                         }
                     }
                     if App.title.overview != "": Label { text: T.t("SHRNUTÍ", "SUMMARY"); }
@@ -411,6 +427,10 @@ export component DetailPage inherits FocusScope {
             VerticalLayout {
                 spacing: 16px;
                 Chips { items: App.seasons; chosen(id) => { App.choose-season(id); } }
+                if App.episodes.length > 0: HorizontalLayout {
+                    alignment: start;
+                    Chip { text: App.season-watched ? T.t("Celá sezóna zhlédnutá", "Season watched") : T.t("Zhlédnout vše", "Mark all as watched"); on: App.season-watched; clicked => { App.toggle-season-watched(); } }
+                }
                 Flickable {
                     content-height: App.episodes.length * 76px;
                     for episode[i] in App.episodes: Rectangle {
@@ -431,13 +451,23 @@ export component DetailPage inherits FocusScope {
                         accessible-action-default => { App.choose-episode(episode.id); }
                         VerticalLayout {
                             padding-left: 14px;
-                            padding-right: 14px;
+                            padding-right: episode.airs == "" ? 60px : 14px;
                             alignment: center;
                             spacing: 4px;
                             Text { text: episode.title; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
-                            if episode.overview != "": Text { text: episode.overview; color: Theme.dim; font-size: 13px; overflow: elide; }
+                            if episode.airs != "": Text { text: episode.airs; color: Theme.accent; font-size: 13px; font-weight: 600; overflow: elide; }
+                            if episode.airs == "" && episode.overview != "": Text { text: episode.overview; color: Theme.dim; font-size: 13px; overflow: elide; }
                         }
                         pick := TouchArea { mouse-cursor: pointer; clicked => { App.choose-episode(episode.id); } }
+                        if episode.airs == "": RoundButton {
+                            x: parent.width - self.width - 14px;
+                            y: (parent.height - self.height) / 2;
+                            size: 34px;
+                            shape: Icons.check;
+                            active: episode.watched;
+                            label: episode.watched ? T.t("Označit jako nezhlédnuté", "Mark as not watched") : T.t("Označit jako zhlédnuté", "Mark as watched");
+                            clicked => { App.toggle-watched(episode.id); }
+                        }
                     }
                 }
             }

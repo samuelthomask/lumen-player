@@ -3,6 +3,7 @@
 mod addons;
 mod browse;
 mod detail;
+mod discord;
 mod images;
 mod look;
 mod lumen;

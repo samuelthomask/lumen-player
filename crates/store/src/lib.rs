@@ -2,6 +2,7 @@
 
 mod protect;
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -61,7 +62,14 @@ CREATE TABLE IF NOT EXISTS progress (
     kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, poster TEXT NOT NULL, background TEXT NOT NULL,
     video TEXT NOT NULL, label TEXT NOT NULL, position REAL NOT NULL, duration REAL NOT NULL,
     changed INTEGER NOT NULL, PRIMARY KEY (kind, id));
+CREATE TABLE IF NOT EXISTS watched (
+    kind TEXT NOT NULL, id TEXT NOT NULL, video TEXT NOT NULL, PRIMARY KEY (kind, id, video));
+CREATE TABLE IF NOT EXISTS started (
+    kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, poster TEXT NOT NULL, background TEXT NOT NULL,
+    changed INTEGER NOT NULL, PRIMARY KEY (kind, id));
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value BLOB NOT NULL);
+INSERT OR IGNORE INTO started
+    SELECT kind, id, name, poster, background, changed FROM progress WHERE kind = 'series';
 ";
 
 /// Od téhle části je film brán jako dokoukaný.
@@ -203,8 +211,8 @@ impl Store {
         Ok(())
     }
 
-    /// Uloží, kde se skončilo. Dokoukaný titul ze seznamu rozkoukaných zmizí.
-    pub fn save_progress(&self, progress: &Progress) -> Result<()> {
+    /// Uloží, kde se skončilo. Dokoukaný titul ze seznamu rozkoukaných zmizí a vrátí se `true`.
+    pub fn save_progress(&self, progress: &Progress) -> Result<bool> {
         let Progress {
             title,
             video,
@@ -213,7 +221,8 @@ impl Store {
             duration,
         } = progress;
         if *duration > 0.0 && position / duration >= WATCHED {
-            return self.clear_progress(&title.kind, &title.id);
+            self.clear_progress(&title.kind, &title.id)?;
+            return Ok(true);
         }
         self.db.execute(
             "INSERT OR REPLACE INTO progress VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())",
@@ -229,7 +238,76 @@ impl Store {
                 duration
             ],
         )?;
+        Ok(false)
+    }
+
+    /// Označí filmy nebo díly jako zhlédnuté, nebo to vrátí. Zhlédnuté už nejsou rozkoukané.
+    pub fn set_watched(&mut self, kind: &str, id: &str, videos: &[String], on: bool) -> Result<()> {
+        let change = self.db.transaction()?;
+        for video in videos {
+            if on {
+                change.execute(
+                    "INSERT OR IGNORE INTO watched VALUES (?, ?, ?)",
+                    [kind, id, video],
+                )?;
+                change.execute(
+                    "DELETE FROM progress WHERE kind = ? AND id = ? AND video = ?",
+                    [kind, id, video],
+                )?;
+            } else {
+                change.execute(
+                    "DELETE FROM watched WHERE kind = ? AND id = ? AND video = ?",
+                    [kind, id, video],
+                )?;
+            }
+        }
+        change.commit()?;
         Ok(())
+    }
+
+    /// Seriály, které uživatel začal a ještě nedokoukal, naposledy sledovaný první.
+    pub fn started(&self) -> Result<Vec<Title>> {
+        let sql = "SELECT kind, id, name, poster, background FROM started ORDER BY changed DESC, rowid DESC";
+        Ok(self
+            .db
+            .prepare(sql)?
+            .query_map([], title)?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn add_started(&self, title: &Title) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO started VALUES (?, ?, ?, ?, ?, unixepoch())",
+            [
+                &title.kind,
+                &title.id,
+                &title.name,
+                &title.poster,
+                &title.background,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_started(&self, kind: &str, id: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM started WHERE kind = ? AND id = ?", [kind, id])?;
+        Ok(())
+    }
+
+    pub fn watched(&self, kind: &str, id: &str) -> Result<HashSet<String>> {
+        Ok(self
+            .db
+            .prepare("SELECT video FROM watched WHERE kind = ? AND id = ?")?
+            .query_map([kind, id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Dnešní datum jako `2026-12-31`, stejně ho píše i TMDB.
+    pub fn today(&self) -> Result<String> {
+        Ok(self
+            .db
+            .query_row("SELECT date('now', 'localtime')", [], |row| row.get(0))?)
     }
 
     pub fn clear_progress(&self, kind: &str, id: &str) -> Result<()> {

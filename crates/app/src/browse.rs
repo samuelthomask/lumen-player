@@ -644,7 +644,11 @@ impl Lumen {
             return;
         };
         self.saved(self.store.borrow().clear_progress(&title.kind, &title.id));
-        self.refresh_continue();
+        // Na úvodu mizí jen z řady, v Knihovně z rozkoukaných úplně.
+        if self.app(|app| app.get_page() == Page::Library) {
+            self.saved(self.store.borrow().remove_started(&title.kind, &title.id));
+        }
+        self.refresh_library();
     }
 
     pub fn refresh_library(self: &Rc<Self>) {
@@ -660,6 +664,36 @@ impl Lumen {
         let old = self.app(|app| Some(app.get_library())).unwrap_or_default();
         let tiles = self.refresh_tiles(old, entries.collect(), &[]);
         self.app(|app| app.set_library(tiles));
+        self.refresh_started();
+    }
+
+    /// Rozkoukané seriály v Knihovně. U rozdělaného je vidět díl a kde se skončilo.
+    fn refresh_started(self: &Rc<Self>) {
+        let titles = self
+            .saved(self.store.borrow().started())
+            .unwrap_or_default();
+        let watching = self
+            .saved(self.store.borrow().in_progress())
+            .unwrap_or_default();
+        let (entries, progress): (Vec<_>, Vec<_>) = titles
+            .into_iter()
+            .map(|title| {
+                let now = watching
+                    .iter()
+                    .find(|now| now.title.id == title.id && now.title.kind == title.kind);
+                let facts = now.map_or_else(|| self.kind_name(&title.kind), |now| now.label.clone());
+                let done = now.map_or(0.0, |now| (now.position / now.duration.max(1.0)) as f32);
+                let entry = Entry {
+                    facts,
+                    title,
+                    ..Default::default()
+                };
+                (entry, done)
+            })
+            .unzip();
+        let old = self.app(|app| Some(app.get_started())).unwrap_or_default();
+        let tiles = self.refresh_tiles(old, entries, &progress);
+        self.app(|app| app.set_started(tiles));
     }
 
     // ---------- Objevit ----------

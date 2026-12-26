@@ -57,6 +57,10 @@ written in Rust, with automatic HDR, no account and no telemetry.
 - Video is played by **mpv** with hardware decoding, subtitle and audio track menus.
 - 🌈 **Automatic HDR**: Windows HDR is switched on for fullscreen HDR video and restored afterwards.
 - See-through controls: you choose the transparency, size and how fast they hide.
+- **Next episode** is offered at the end, one click and it plays from the same source.
+- Series you have started wait in the Library until you finish them.
+- Watched episodes, seasons and films, and the dates of episodes that are yet to air.
+- Discord activity, off until you turn it on in Settings.
 
 ### 🧩 Addons & sources
 - Add an addon by pasting its address. **Nothing is preinstalled.**
@@ -86,7 +90,7 @@ Lumen Player is empty after installation. Paste the address of an addon you use 
 
 ## 🔒 Privacy
 
-No account, no telemetry. The app connects only to the addons you add, TMDB, image and video servers, and GitHub to check for a new version. Your library and settings live in `%LOCALAPPDATA%\LumenRust`; addon addresses and keys are encrypted there.
+No account, no telemetry. The app connects only to the addons you add, TMDB, image and video servers, and GitHub to check for a new version. If you turn on Discord activity, it tells Discord on your computer what you are watching. Your library and settings live in `%LOCALAPPDATA%\LumenRust`; addon addresses and keys are encrypted there.
 
 ## 🛠 Build
 

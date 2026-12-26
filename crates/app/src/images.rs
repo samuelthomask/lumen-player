@@ -53,7 +53,7 @@ impl Images {
         self.remembered(url.to_owned(), LOGO).await
     }
 
-    async fn tile(&self, url: &str) -> Option<Image> {
+    pub async fn tile(&self, url: &str) -> Option<Image> {
         // Na dlaždici stačí menší verze obrázku z TMDB.
         let url = url.replace("image.tmdb.org/t/p/w1280/", "image.tmdb.org/t/p/w780/");
         self.remembered(url, TILE).await

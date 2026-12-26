@@ -57,6 +57,10 @@ celý v Rustu, s automatickým HDR, bez účtu a bez telemetrie.
 - Video hraje **mpv** s hardwarovým dekódováním, výběrem titulků a zvuku.
 - 🌈 **Automatické HDR**: u HDR videa na celé obrazovce se HDR ve Windows samo zapne a potom vrátí.
 - Průhledné ovládání, nastavíš si průhlednost, velikost i za jak dlouho se schová.
+- **Další díl** se nabídne ke konci, jedním kliknutím se pustí ze stejného zdroje.
+- Rozkoukané seriály čekají v Knihovně, dokud je nedokoukáš.
+- Zhlédnuté díly, sezóny a filmy, u seriálů i data dílů, které teprve vyjdou.
+- Aktivita v Discordu, vypnutá, dokud ji nezapneš v Nastavení.
 
 ### 🧩 Doplňky a zdroje
 - Doplněk přidáš vložením jeho adresy. **Nic není předinstalované.**
@@ -86,7 +90,7 @@ Po instalaci je Lumen Player prázdný. V **Doplňcích** vlož adresu doplňku,
 
 ## 🔒 Soukromí
 
-Bez účtu a bez telemetrie. Aplikace se připojuje jen k doplňkům, které přidáš, k TMDB, k serverům s obrázky a videem a na GitHub kvůli nové verzi. Knihovna a nastavení jsou v `%LOCALAPPDATA%\LumenRust`, adresy doplňků a klíče jsou tam zašifrované.
+Bez účtu a bez telemetrie. Aplikace se připojuje jen k doplňkům, které přidáš, k TMDB, k serverům s obrázky a videem a na GitHub kvůli nové verzi. Když zapneš aktivitu v Discordu, řekne Discordu na tvém počítači, na co koukáš. Knihovna a nastavení jsou v `%LOCALAPPDATA%\LumenRust`, adresy doplňků a klíče jsou tam zašifrované.
 
 ## 🛠 Sestavení
 
