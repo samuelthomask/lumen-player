@@ -19,7 +19,12 @@ mod windows {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::{ComponentHandle, PhysicalPosition, Timer, TimerMode};
     use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, GetDC, GetPixel};
+    use windows_sys::Win32::Graphics::Gdi::{
+        ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        GetPixel, SelectObject,
+    };
+    use windows_sys::Win32::Storage::Xps::PrintWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::PW_RENDERFULLCONTENT;
 
     slint::slint! {
         #[edition = "1.19"]
@@ -38,6 +43,23 @@ mod windows {
         let value = unsafe {
             ClientToScreen(window as _, &mut point);
             GetPixel(GetDC(std::ptr::null_mut()), point.x, point.y)
+        };
+        (value as u8, (value >> 8) as u8, (value >> 16) as u8)
+    }
+
+    /// Totéž ze snímku samotného okna, jaký dostane třeba sdílení v Discordu.
+    fn shared_color(window: isize, x: i32, y: i32) -> (u8, u8, u8) {
+        let value = unsafe {
+            let screen = GetDC(std::ptr::null_mut());
+            let memory = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, 2000, 2000);
+            let old = SelectObject(memory, bitmap);
+            PrintWindow(window as _, memory, PW_RENDERFULLCONTENT);
+            let value = GetPixel(memory, x, y);
+            SelectObject(memory, old);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            value
         };
         (value as u8, (value >> 8) as u8, (value >> 16) as u8)
     }
@@ -90,14 +112,20 @@ mod windows {
                 probe.window().set_position(PhysicalPosition::new(180, 140));
             }
             if step == 36 || step == 50 {
-                let controls = color(window, 50, 50);
-                let video = color(window, 300, 250);
-                println!("::notice::krok {step}: ovládání {controls:?}, video {video:?}");
-                let ok = controls.1 > 200
-                    && controls.0 < 60
-                    && video.0 > 200
-                    && video.1 < 60
-                    && video.2 < 60;
+                let mut ok = true;
+                for (name, color) in [
+                    ("obrazovka", color as fn(isize, i32, i32) -> (u8, u8, u8)),
+                    ("sdílené okno", shared_color),
+                ] {
+                    let controls = color(window, 50, 50);
+                    let video = color(window, 300, 250);
+                    println!("::notice::krok {step}, {name}: ovládání {controls:?}, video {video:?}");
+                    ok &= controls.1 > 200
+                        && controls.0 < 60
+                        && video.0 > 200
+                        && video.1 < 60
+                        && video.2 < 60;
+                }
                 if !ok {
                     println!("::error::barvy nesedí");
                     std::process::exit(1);

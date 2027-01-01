@@ -1,4 +1,5 @@
-//! Okno pro mpv. Leží přesně pod hlavním oknem, které je při přehrávání průhledné.
+//! Okno pro mpv. Leží uvnitř hlavního okna, aby je sdílení obrazovky vidělo jako jedno.
+//! Rozhraní je při přehrávání průhledné a Windows ho skládají nad ním (vendor/wgpu-hal).
 
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -18,7 +19,7 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWi
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, IsIconic, IsZoomed,
     RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow,
-    WM_WINDOWPOSCHANGED, WNDCLASSW, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    WM_WINDOWPOSCHANGED, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_EX_NOACTIVATE,
 };
 
 /// Zaoblení hlavního okna v bodech, stejné jako `corner` v main.slint.
@@ -48,12 +49,11 @@ impl Shared {
         unsafe {
             GetClientRect(self.main, &mut area);
             ClientToScreen(self.main, &mut origin);
-            // Druhý parametr řadí okno s videem hned pod hlavní okno.
             SetWindowPos(
                 self.video,
-                self.main,
-                origin.x,
-                origin.y,
+                null_mut(),
+                0,
+                0,
                 area.right,
                 area.bottom,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
@@ -130,15 +130,16 @@ impl VideoWindow {
                 lpszMenuName: null(),
             });
             CreateWindowExW(
-                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                WS_EX_NOACTIVATE,
                 class.as_ptr(),
                 null(),
-                WS_POPUP | WS_CLIPCHILDREN,
+                // Vypnuté okno nechá myš hlavnímu oknu pod sebou.
+                WS_CHILD | WS_DISABLED | WS_CLIPCHILDREN,
                 0,
                 0,
                 16,
                 16,
-                null_mut(),
+                main,
                 null_mut(),
                 instance,
                 null(),
